@@ -28,14 +28,30 @@ class HomepageValidationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"https://music.163.com/#/song?id=12345", "https://music.163.com/song?id=12345&user=42", "https://y.music.163.com/m/song?userid=42&id=12345"})
-    void acceptsDesktopAndMobileSongLinks(String value) {
-        assertEquals("https://music.163.com/#/song?id=12345", HomepageService.normalizeSongUrl(value));
+    @ValueSource(strings = {
+            "https://bucket-1250000000.cos.ap-shanghai.myqcloud.com/music/track.mp3",
+            "https://bucket-1250000000.cos.ap-tokyo.myqcloud.com/audio/song.flac?sign=abc123",
+            "https://cdn.shimizukaede.top/bgm/demo.ogg",
+            "/uploads/media/bgm.mp3"
+    })
+    void acceptsHttpsAndUploadedAudioLinks(String value) {
+        assertEquals(value, HomepageService.normalizeSongUrl(value));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"javascript:alert(1)", "https://music.163.com.evil.test/song?id=123", "https://music.163.com@evil.test/song?id=123", "https://user@music.163.com/song?id=123", "http://music.163.com/song?id=123", "https://music.163.com/artist?id=123", "https://music.163.com/song?id=abc", "https://music.163.com/song", "https://music.163.com:9999/song?id=123", "https://evil.test/#/song?id=123"})
-    void rejectsUnsafeOrNonSongLinks(String value) {
+    @ValueSource(strings = {
+            "javascript:alert(1)",
+            "http://bucket-1250000000.cos.ap-shanghai.myqcloud.com/music/track.mp3",
+            "https://user@bucket.cos.ap-shanghai.myqcloud.com/music/track.mp3",
+            "https://bucket.cos.ap-shanghai.myqcloud.com:9999/music/track.mp3",
+            "https://bucket.cos.ap-shanghai.myqcloud.com",
+            "https://bucket.cos.ap-shanghai.myqcloud.com/",
+            "/uploads/",
+            "/uploads/../secret.mp3",
+            "data:audio/mp3;base64,AAAA",
+            ""
+    })
+    void rejectsUnsafeOrInvalidAudioLinks(String value) {
         assertThrows(ResponseStatusException.class, () -> HomepageService.normalizeSongUrl(value));
     }
 

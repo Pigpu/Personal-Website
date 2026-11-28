@@ -48,9 +48,9 @@ class HomepagePersistenceTests {
     }
 
     @Test void allThreeTranslationsAndLiteralCharactersSurviveDatabaseRoundTrip() {
-        var zh = new HomepageService.TranslationInput("中文简介\n第二行", "", "test@example.test", "<b>plain text</b>");
-        var en = new HomepageService.TranslationInput("English intro", "Paragraph 2", "contact@example.test", "Additional note");
-        var ja = new HomepageService.TranslationInput("日本語の紹介", "", "test@example.test", "連絡先");
+        var zh = new HomepageService.TranslationInput("中文简介\n第二行", "", "test@example.test", "<b>plain text</b>", "Memento Mori", "记住你终有一死\n所以此刻全力以赴");
+        var en = new HomepageService.TranslationInput("English intro", "Paragraph 2", "contact@example.test", "Additional note", "Memento Mori", "Remember, You Will Die.");
+        var ja = new HomepageService.TranslationInput("日本語の紹介", "", "test@example.test", "連絡先", "", "");
         service.saveProfile(new HomepageService.ProfileInput(Map.of("zh", zh, "en", en, "ja", ja)));
         entityManager.flush();
         entityManager.clear();
@@ -60,8 +60,13 @@ class HomepagePersistenceTests {
         assertEquals("", result.get("zh").getDesc2());
         assertEquals("test@example.test", result.get("zh").getContactPublic());
         assertEquals("<b>plain text</b>", result.get("zh").getContactProf());
+        assertEquals("Memento Mori", result.get("zh").getWelcomeTitle());
+        assertEquals("记住你终有一死\n所以此刻全力以赴", result.get("zh").getWelcomeSubtitle());
         assertEquals(en.desc1(), result.get("en").getDesc1());
+        assertEquals("Memento Mori", result.get("en").getWelcomeTitle());
         assertEquals(ja.desc1(), result.get("ja").getDesc1());
+        assertEquals("", result.get("ja").getWelcomeTitle());
+        assertEquals("", result.get("ja").getWelcomeSubtitle());
     }
 
     @Test void quoteSelectionHonorsLanguageAndEnabledState() {
@@ -81,7 +86,7 @@ class HomepagePersistenceTests {
     @Test void repeatedSongUpdatesOnlyKeepTheLatestSingleRow() {
         for (int i = 0; i < 20; i++) {
             var saved = service.saveListening(new HomepageService.ListeningInput(
-                    "Test artist " + i, "Test song " + i, "https://music.163.com/song?id=" + (10000 + i), true));
+                    "Test artist " + i, "Test song " + i, "https://bucket-1250000000.cos.ap-shanghai.myqcloud.com/bgm/track-" + i + ".mp3", true));
             assertEquals(1L, saved.getId());
             entityManager.flush();
             entityManager.clear();
@@ -91,12 +96,12 @@ class HomepagePersistenceTests {
         var latest = service.getContent().listening();
         assertEquals("Test artist 19", latest.getArtist());
         assertEquals("Test song 19", latest.getTitle());
-        assertEquals("https://music.163.com/#/song?id=10019", latest.getUrl());
+        assertEquals("https://bucket-1250000000.cos.ap-shanghai.myqcloud.com/bgm/track-19.mp3", latest.getUrl());
     }
 
     @Test void hidingTheSongKeepsTheSameRowAndItsInformation() {
-        service.saveListening(new HomepageService.ListeningInput("Test artist", "Test song", "https://y.music.163.com/m/song?id=12345", true));
-        service.saveListening(new HomepageService.ListeningInput("Test artist", "Test song", "https://music.163.com/song?id=12345", false));
+        service.saveListening(new HomepageService.ListeningInput("Test artist", "Test song", "https://bucket-1250000000.cos.ap-shanghai.myqcloud.com/bgm/song.mp3", true));
+        service.saveListening(new HomepageService.ListeningInput("Test artist", "Test song", "https://bucket-1250000000.cos.ap-shanghai.myqcloud.com/bgm/song.mp3", false));
         entityManager.flush();
         entityManager.clear();
         assertNull(service.getContent().listening());

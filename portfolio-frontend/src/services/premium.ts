@@ -44,3 +44,6 @@ export async function uploadPremiumAudio(file: File): Promise<string> {
   body.append('type', 'media')
   return (await axios.post<string>('/api/upload/project', body)).data
 }
+export async function deletePremiumAudio(id: number): Promise<void> {
+  await axios.delete('/api/premium/admin/' + id)
+}

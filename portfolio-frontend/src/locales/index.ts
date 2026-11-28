@@ -20,7 +20,7 @@ const messages = {
     },
     home: {
       greeting: "你好，我是Kaede",
-      intro: "こんにちは、清水かえでです。",
+      intro: "你也可以叫我 Pigpu / P酱 / 索菲 之类你知道的名字。",
       desc1: "这是完全由我自主开发的个人网站。",
       desc2: "目前我正在努力寻求机会前往日本攻读计算机专业修士学位。",
       contactPublic: "请联系我：kaedep0828{'@'}gmail.com（公开邮箱地址）。",
@@ -29,15 +29,15 @@ const messages = {
     },
     car:{
       title: "生涯经历",
-      subtitle:"这里展示我的生涯经历（只有我可以修改哦）",
+      subtitle:"不通过去，不晓未来。",
     },
     life:{
       title: "生活记录",
-      subtitle:"生活随笔和一些可能的技术分享（可能）",
+      subtitle:"为在喧嚣的日子里失去笑容的你。",
     },
     art:{
       title: "作品分享",
-      subtitle:"基于兴趣爱好或专业知识造出来的一些小作品展示",
+      subtitle:"就这样替我传唱下去吧。",
       search:"搜索作品标题或描述...",
       mostR:"最新发布",
       mostS:"最多点赞",
@@ -158,8 +158,8 @@ const messages = {
       quitMes2:"Looking forward to our next meeting"
     },
     home: {
-      greeting: "Hi,I'm Kaede",
-      intro: "こんにちは、清水かえでです。",
+      greeting: "Hi, I'm Kaede",
+      intro: "You can also call me Pigpu, P-chan, Sophie or any other name you know.",
       desc1: "This is a personal website that I developed entirely on my own.",
       desc2: "I'm currently seeking opportunities to pursue a master's degree in computer science in Japan.",
       contactPublic: "Please contact me at kaedep0828{'@'}gmail.com (public email address).",
@@ -168,15 +168,15 @@ const messages = {
     },
     car:{
       title: "Career Experience",
-      subtitle:"Here is my career history (only I can edit it)",
+      subtitle:"Without understanding the past, one cannot know the future.",
     },
     life:{
       title: "Life Log",
-      subtitle:"Life musings and some potential tech insights (Possibly)",
+      subtitle:"To you, who cannot smile in these noisy days.",
     },
     art:{
       title: "Work Sharing",
-      subtitle:"Small creations made based on hobbies or professional expertise",
+      subtitle:"Just like this, keep singing it onward in my stead.",
       search:"Search for work titles or descriptions...",
       mostR:"Most Recent",
       mostS:"Most liked",
@@ -297,8 +297,8 @@ const messages = {
       quitMes2:"次にお会いできるのを楽しみにしています"
     },
     home: {
-      greeting: "こんにちは、清水かえでです",
-      intro: "Shimizu Kaede と申します。",
+      greeting: "こんにちは、\n清水かえでです",
+      intro: "PigpuやPちゃん、ソフィーなど、あなたが知っている名前で呼んでくれても構いません。",
       desc1: "これは私が自主開発した個人ポートフォリオサイトです。",
       desc2: "現在、日本で情報学専攻の修士号取得を目指して、準備を進めています。",
       contactPublic: "連絡先：kaedep0828{'@'}gmail.com（公開用メールアドレス）。",
@@ -308,15 +308,15 @@ const messages = {
     ,
     car:{
       title: "キャリア経歴",
-      subtitle:"ここに私の経歴を紹介します（編集できるのは私だけですよ）",
+      subtitle:"過去を知らずして、未来を知ることはできない。",
     },
     life:{
       title: "生活記録",
-      subtitle:"生活随筆と技術シェア（かもしれない）",
+      subtitle:"騒がしい日々に笑えない君に。",
     },
     art:{
       title: "作品展示",
-      subtitle:"趣味や専門知識に基づいて制作した小作品の数々",
+      subtitle:"このまま、私の代わりに歌い継いで。",
       search:"作品タイトルまたは説明を検索...",
       mostR:"最新リリース",
       mostS:"最多いいね",

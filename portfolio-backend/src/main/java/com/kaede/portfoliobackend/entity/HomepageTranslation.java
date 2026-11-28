@@ -19,4 +19,10 @@ public class HomepageTranslation {
     private String contactPublic;
     @Column(nullable = false, columnDefinition = "TEXT")
     private String contactProf;
+
+    @Column(name = "welcome_title", nullable = false, columnDefinition = "varchar(200) not null default ''")
+    private String welcomeTitle = "";
+
+    @Column(name = "welcome_subtitle", nullable = false, columnDefinition = "varchar(500) not null default ''")
+    private String welcomeSubtitle = "";
 }

@@ -54,6 +54,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/home/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/about").permitAll()
                         .requestMatchers("/api/about/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/life-photos").permitAll()
+                        .requestMatchers("/api/life-photos/admin/**").hasRole("ADMIN")
 
                         // 【公开路径】 - 任何人都能看文章、生涯列表、图片
                         .requestMatchers(HttpMethod.GET, "/api/download").permitAll() //允许所有人调用下载接口
@@ -87,7 +89,8 @@ public class SecurityConfig {
 
                         // 【作品管理权限】
                         .requestMatchers(HttpMethod.GET, "/api/projects", "/api/projects/**").permitAll() // 大家都能看
-                        .requestMatchers(HttpMethod.PUT, "/api/projects/*").authenticated() //只有管理员可以修改
+                        .requestMatchers(HttpMethod.PUT, "/api/projects/**").hasRole("ADMIN") //只有管理员可以修改
+                        .requestMatchers(HttpMethod.DELETE, "/api/projects/**").hasRole("ADMIN") //只有管理员可以删除
                         .requestMatchers("/api/projects/save", "/api/projects/delete/**").hasRole("ADMIN") // 只有管理员能存删
 
                         .requestMatchers(HttpMethod.GET, "/api/premium/access", "/api/premium/play/**").permitAll() // 分享链接仍允许直接收听

@@ -25,12 +25,14 @@ const skipLabels: Record<string, string> = { zh: '跳至正文', en: 'Skip to co
 </template>
 
 <style>
-.site-shell { min-height: 100vh; background: var(--site-blue); color: var(--site-ink); font-family: var(--font-sans); }
+.site-shell { min-height: 100svh; background: linear-gradient(142deg, #061028 0%, #0a1d4b 50%, #071538 100%); background-attachment: fixed; color: var(--site-ink); font-family: var(--font-sans); }
+.site-shell > main { min-height: calc(100svh - var(--site-topbar-height)); min-width: 0; margin-inline-start: var(--site-sidebar-width); scroll-margin-top: calc(var(--site-topbar-height) + var(--site-hud-clearance)); }
 /* Keep existing pages legible until their individual visual refresh. */
-.site-shell--legacy { background: #172a43; color: #f1f5f9; }
-.site-main--legacy { padding: 48px 16px; }
-.skip-link { position: fixed; left: 16px; top: -100px; z-index: 200; padding: 12px 20px; background: #eef3f9; color: #243c58; border-radius: 4px; }
+.site-shell--legacy { background: #0b1936; color: #f1f5f9; }
+.site-main--legacy { padding: calc(var(--site-hud-clearance) + 24px) 16px 48px; }
+.skip-link { position: fixed; left: 16px; top: -100px; z-index: 200; padding: 12px 20px; background: var(--p3-paper); color: var(--p3-ink); font-weight: 700; }
 .skip-link:focus { top: 12px; }
-.page-fade-enter-active, .page-fade-leave-active { transition: opacity .15s ease; }
+/* Keep route transition transform-free so position:fixed page backgrounds never re-anchor to <main> mid-transition. */
+.page-fade-enter-active, .page-fade-leave-active { transition: opacity .16s ease; }
 .page-fade-enter-from, .page-fade-leave-to { opacity: 0; }
 </style>

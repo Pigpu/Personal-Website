@@ -3,10 +3,12 @@ package com.kaede.portfoliobackend.controller;
 import com.kaede.portfoliobackend.entity.HomepageQuote;
 import com.kaede.portfoliobackend.entity.HomepageListening;
 import com.kaede.portfoliobackend.entity.HomepageCountdown;
+import com.kaede.portfoliobackend.service.CosStorageService;
 import com.kaede.portfoliobackend.service.HomepageService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 @RestController
@@ -55,6 +57,11 @@ public class HomepageController {
     @PutMapping("/admin/listening")
     public HomepageListening saveListening(@RequestBody HomepageService.ListeningInput input) {
         return service.saveListening(input);
+    }
+
+    @PostMapping("/admin/listening/upload")
+    public CosStorageService.UploadedObject uploadListeningAudio(@RequestParam("file") MultipartFile file) {
+        return service.uploadListeningAudio(file);
     }
 
     @GetMapping("/countdown")

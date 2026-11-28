@@ -4,12 +4,14 @@ import com.kaede.portfoliobackend.entity.Project;
 import com.kaede.portfoliobackend.entity.ProjectLike;
 import com.kaede.portfoliobackend.repository.ProjectLikeRepository;
 import com.kaede.portfoliobackend.repository.ProjectRepository;
+import com.kaede.portfoliobackend.service.CosStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @RestController
@@ -21,6 +23,9 @@ public class ProjectController {
 
     @Autowired
     private ProjectLikeRepository projectLikeRepository;
+
+    @Autowired(required = false)
+    private CosStorageService cosStorage;
 
     // 获取所有作品（带简单的排序参数）
     @GetMapping
@@ -109,17 +114,28 @@ public class ProjectController {
         return projectRepository.save(project);
     }
 
-    // 管理员：删除作品
+    // 管理员：删除作品（同步清理该作品托管在 COS 的封面/媒体/附件）
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteProject(@PathVariable Long id) {
+        Optional<Project> existing = projectRepository.findById(id);
         projectRepository.deleteById(id);
+        if (cosStorage != null && existing.isPresent()) {
+            Project item = existing.get();
+            cosStorage.deleteManagedUrlQuietly(item.getCoverUrl(), "projects/");
+            cosStorage.deleteManagedUrlQuietly(item.getMediaUrl(), "projects/");
+            cosStorage.deleteManagedUrlQuietly(item.getAttachmentUrl(), "projects/");
+        }
         return ResponseEntity.ok("作品已删除");
     }
 
-    // 更新作品 (管理员权限)
+    // 更新作品 (管理员权限，替换资源时同步清理旧的 COS 文件)
     @PutMapping("/{id}")
     public ResponseEntity<?> updateProject(@PathVariable Long id, @RequestBody Project project) {
         return projectRepository.findById(id).map(existing -> {
+            String oldCover = existing.getCoverUrl();
+            String oldMedia = existing.getMediaUrl();
+            String oldAttachment = existing.getAttachmentUrl();
+
             existing.setTitle(project.getTitle());
             existing.setDescription(project.getDescription());
             existing.setCategory(project.getCategory());
@@ -136,6 +152,18 @@ public class ProjectController {
             }
 
             projectRepository.save(existing);
+
+            if (cosStorage != null) {
+                if (!Objects.equals(oldCover, existing.getCoverUrl())) {
+                    cosStorage.deleteManagedUrlQuietly(oldCover, "projects/");
+                }
+                if (!Objects.equals(oldMedia, existing.getMediaUrl())) {
+                    cosStorage.deleteManagedUrlQuietly(oldMedia, "projects/");
+                }
+                if (!Objects.equals(oldAttachment, existing.getAttachmentUrl())) {
+                    cosStorage.deleteManagedUrlQuietly(oldAttachment, "projects/");
+                }
+            }
             return ResponseEntity.ok("作品更新成功");
         }).orElse(ResponseEntity.notFound().build());
     }

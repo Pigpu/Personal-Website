@@ -56,7 +56,7 @@ onBeforeUnmount(() => { request++; player.value?.pause() })
 
 <template>
   <section class="life-scene premium-scene premium-player-scene">
-    <FixedSiteBackground />
+    <FixedSiteBackground watermark="AUDIO" />
     <div class="premium-player-layout">
       <div v-if="loading" class="premium-player-state" role="status"><p class="life-eyebrow">PRIVATE AUDIO</p><p>{{ copy.loading }}</p></div>
       <div v-else-if="failure" class="premium-player-state" role="alert">

@@ -1,4 +1,10 @@
 import { createApp } from 'vue'
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/barlow-condensed/latin-800.css'
+import '@fontsource/barlow-condensed/latin-900.css'
+import '@fontsource/barlow-condensed/latin-700-italic.css'
+import '@fontsource/barlow-condensed/latin-800-italic.css'
+import '@fontsource/barlow-condensed/latin-900-italic.css'
 import App from './App.vue'
 import router from './router' // 引入刚才写的路由配置
 import './style.css' // 确保 Tailwind 样式还在

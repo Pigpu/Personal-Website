@@ -2,7 +2,14 @@ import axios from 'axios'
 
 export type SiteLanguage = 'zh' | 'en' | 'ja'
 export type EditorSection = 'profile' | 'quotes' | 'listening'
-export interface HomeTranslation { desc1: string; desc2: string; contactPublic: string; contactProf: string }
+export interface HomeTranslation {
+  desc1: string
+  desc2: string
+  contactPublic: string
+  contactProf: string
+  welcomeTitle?: string
+  welcomeSubtitle?: string
+}
 export interface Listening { artist: string; title: string; url: string; enabled: boolean }
 export interface HomeContent { translations: Partial<Record<SiteLanguage, HomeTranslation>>; listening: Listening | null }
 export interface Quote { id: number; content: string; source: string; language: SiteLanguage | null; enabled: boolean }
@@ -36,6 +43,21 @@ export async function saveProfile(translations: Record<SiteLanguage, HomeTransla
 export async function saveListening(value: Listening) {
   return (await axios.put<Listening>('/api/home/admin/listening', value)).data
 }
+export async function uploadListeningAudio(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<{ key: string; url: string }> {
+  const body = new FormData()
+  body.append('file', file)
+  return (await axios.post<{ key: string; url: string }>('/api/home/admin/listening/upload', body, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: event => {
+      if (onProgress && event.total) {
+        onProgress(Math.min(99, Math.round((event.loaded * 100) / event.total)))
+      }
+    },
+  })).data
+}
 export async function saveQuote(value: QuoteDraft) {
   const { id, ...body } = value
   const response = id === undefined
@@ -47,10 +69,17 @@ export async function saveQuote(value: QuoteDraft) {
 
 export function songLink(value: string | undefined): string | null {
   if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null
+  if (trimmed.startsWith('/uploads/')) {
+    return trimmed.length > '/uploads/'.length && !trimmed.includes('..') && !trimmed.includes('//') ? trimmed : null
+  }
   try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && !url.username && !url.password
-      && ['music.163.com', 'y.music.163.com'].includes(url.hostname)
-      && (!url.port || url.port === '443') ? url.href : null
+    const url = new URL(trimmed)
+    return url.protocol === 'https:'
+      && !url.username && !url.password
+      && (!url.port || url.port === '443')
+      && url.pathname.length > 1
+      ? trimmed : null
   } catch { return null }
 }

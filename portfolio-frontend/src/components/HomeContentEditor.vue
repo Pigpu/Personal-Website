@@ -4,24 +4,28 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import axios from 'axios'
 import { homeUi } from '../locales/homepage'
-import { getHomeContent, getListening, getQuotes, saveProfile, saveListening, saveQuote, siteLanguage, siteLanguages } from '../services/homepage'
+import { getHomeContent, getListening, getQuotes, saveProfile, saveListening, saveQuote, siteLanguage, siteLanguages, uploadListeningAudio } from '../services/homepage'
 import type { EditorSection, HomeTranslation, Listening, Quote, QuoteDraft, SiteLanguage } from '../services/homepage'
 
 const emit = defineEmits<{ updated: [section: EditorSection] }>()
 const { t, locale } = useI18n()
 const copy = computed(() => homeUi[siteLanguage(locale.value)])
 const dialog = ref<HTMLDialogElement | null>(null)
+const audioFileInput = ref<HTMLInputElement | null>(null)
 const opened = ref(false)
 const section = ref<EditorSection>('profile')
 const language = ref<SiteLanguage>('zh')
 const loading = ref(false)
 const ready = ref(false)
 const saving = ref(false)
+const uploadingAudio = ref(false)
+const audioUploadPct = ref(0)
+const audioUploaded = ref(false)
 const dirty = ref(false)
 const error = ref('')
 const success = ref('')
 const pendingAction = ref<(() => void) | null>(null)
-const blankTranslation = (): HomeTranslation => ({ desc1: '', desc2: '', contactPublic: '', contactProf: '' })
+const blankTranslation = (): HomeTranslation => ({ desc1: '', desc2: '', contactPublic: '', contactProf: '', welcomeTitle: '', welcomeSubtitle: '' })
 const translations = reactive<Record<SiteLanguage, HomeTranslation>>({ zh: blankTranslation(), en: blankTranslation(), ja: blankTranslation() })
 const listening = reactive<Listening>({ artist: '', title: '', url: '', enabled: false })
 const quotes = ref<Quote[]>([])
@@ -30,10 +34,13 @@ const quote = ref<QuoteDraft>(blankQuote())
 const fields = ['desc1', 'desc2', 'contactPublic', 'contactProf'] as const
 
 function fallbackTranslation(lang: SiteLanguage): HomeTranslation {
-  return Object.fromEntries(fields.map(field => [field, t(`home.${field}`, {}, { locale: lang })])) as unknown as HomeTranslation
+  return {
+    ...blankTranslation(),
+    ...(Object.fromEntries(fields.map(field => [field, t(`home.${field}`, {}, { locale: lang })])) as unknown as HomeTranslation),
+  }
 }
 function requestAction(action: () => void) {
-  if (saving.value || loading.value) return
+  if (saving.value || loading.value || uploadingAudio.value) return
   if (dirty.value) pendingAction.value = action
   else action()
 }
@@ -54,8 +61,45 @@ function setSection(value: EditorSection) {
 }
 function changed() { dirty.value = true; error.value = ''; success.value = '' }
 function report(cause: unknown) {
-  error.value = axios.isAxiosError(cause) && [401, 403].includes(cause.response?.status || 0)
-    ? copy.value.forbidden : copy.value.saveFailed
+  if (axios.isAxiosError(cause)) {
+    if ([401, 403].includes(cause.response?.status || 0)) {
+      error.value = copy.value.forbidden
+      return
+    }
+    const serverMessage = typeof cause.response?.data?.message === 'string' ? cause.response.data.message.trim() : ''
+    if (serverMessage && [400, 502, 503].includes(cause.response?.status || 0)) {
+      error.value = serverMessage
+      return
+    }
+  }
+  error.value = copy.value.saveFailed
+}
+
+async function handleListeningFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || uploadingAudio.value || saving.value) return
+  uploadingAudio.value = true
+  audioUploadPct.value = 0
+  audioUploaded.value = false
+  error.value = ''
+  success.value = ''
+  try {
+    const result = await uploadListeningAudio(file, pct => { audioUploadPct.value = pct })
+    listening.url = result.url
+    if (!listening.title.trim()) {
+      listening.title = file.name.replace(/\.[^.]+$/, '')
+    }
+    listening.enabled = true
+    audioUploadPct.value = 100
+    audioUploaded.value = true
+    dirty.value = true
+  } catch (cause) {
+    report(cause)
+  } finally {
+    uploadingAudio.value = false
+    input.value = ''
+  }
 }
 async function load() {
   loading.value = true
@@ -64,8 +108,13 @@ async function load() {
   success.value = ''
   try {
     const [home, song, list] = await Promise.all([getHomeContent(), getListening(), getQuotes()])
-    for (const lang of siteLanguages) Object.assign(translations[lang.value], home.translations[lang.value] ?? fallbackTranslation(lang.value))
+    for (const lang of siteLanguages) {
+      const saved = home.translations[lang.value]
+      Object.assign(translations[lang.value], blankTranslation(), saved ?? fallbackTranslation(lang.value))
+    }
     Object.assign(listening, song)
+    audioUploaded.value = false
+    audioUploadPct.value = 0
     quotes.value = list
     quote.value = blankQuote()
     dirty.value = false
@@ -162,6 +211,14 @@ onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); cl
               <div class="editor-languages">
                 <button v-for="lang in siteLanguages" :key="lang.value" type="button" :aria-pressed="language === lang.value" @click="language = lang.value">{{ lang.label }}</button>
               </div>
+              <div class="editor-field">
+                <label for="home-welcomeTitle">{{ copy.welcomeTitle }}</label>
+                <input id="home-welcomeTitle" v-model="translations[language].welcomeTitle" :lang="language" maxlength="200" :placeholder="copy.welcomeTitlePlaceholder" />
+              </div>
+              <div class="editor-field">
+                <label for="home-welcomeSubtitle">{{ copy.welcomeSubtitle }}</label>
+                <textarea id="home-welcomeSubtitle" v-model="translations[language].welcomeSubtitle" :lang="language" rows="2" maxlength="500" :placeholder="copy.welcomeSubtitlePlaceholder" />
+              </div>
               <div v-for="field in fields" :key="field" class="editor-field">
                 <label :for="`home-${field}`">{{ copy[field] }}</label>
                 <textarea :id="`home-${field}`" v-model="translations[language][field]" :lang="language" :rows="field.startsWith('contact') ? 2 : 3" maxlength="5000" />
@@ -189,10 +246,22 @@ onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); cl
               <label class="editor-checkbox"><input v-model="listening.enabled" type="checkbox" />{{ copy.showListening }}</label>
               <div class="editor-field"><label for="listening-artist">{{ copy.artist }}</label><input id="listening-artist" v-model="listening.artist" maxlength="120" :required="listening.enabled" /></div>
               <div class="editor-field"><label for="listening-title">{{ copy.songTitle }}</label><input id="listening-title" v-model="listening.title" maxlength="200" :required="listening.enabled" /></div>
-              <div class="editor-field"><label for="listening-url">{{ copy.songUrl }}</label><input id="listening-url" v-model="listening.url" type="url" maxlength="2000" placeholder="https://music.163.com/#/song?id=…" :required="listening.enabled" /></div>
+              <div class="editor-field">
+                <label for="listening-url">{{ copy.songUrl }}</label>
+                <input id="listening-url" v-model="listening.url" type="text" inputmode="url" maxlength="2000" :placeholder="copy.songUrlPlaceholder" :required="listening.enabled" @input="audioUploaded = false" />
+                <div class="listening-upload-row">
+                  <button type="button" class="listening-upload-btn" :disabled="uploadingAudio || saving" @click="audioFileInput?.click()">
+                    <span aria-hidden="true">↑</span>
+                    <span>{{ uploadingAudio ? `${copy.uploadingAudio} ${audioUploadPct}%` : copy.uploadAudio }}</span>
+                  </button>
+                  <input ref="audioFileInput" type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg,.aac" hidden @change="handleListeningFileChange" />
+                  <progress v-if="uploadingAudio" :value="audioUploadPct" max="100" class="listening-upload-progress"></progress>
+                </div>
+                <p v-if="audioUploaded" class="listening-upload-ok" role="status">{{ copy.audioUploaded }}</p>
+              </div>
             </template>
           </fieldset>
-          <footer class="editor-footer"><button type="button" :disabled="saving" @click="requestClose">{{ copy.cancel }}</button><button type="submit" class="editor-save" :disabled="saving || !dirty">{{ saving ? copy.saving : copy.save }}</button></footer>
+          <footer class="editor-footer"><button type="button" :disabled="saving || uploadingAudio" @click="requestClose">{{ copy.cancel }}</button><button type="submit" class="editor-save" :disabled="saving || uploadingAudio || !dirty">{{ saving ? copy.saving : uploadingAudio ? copy.uploadingAudio : copy.save }}</button></footer>
         </form>
       </div>
     </dialog>
@@ -200,8 +269,8 @@ onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); cl
 </template>
 
 <style scoped>
-.home-editor { --site-focus: #2857a5; width: min(760px, calc(100% - 32px)); max-height: 90svh; margin: auto; padding: 0; border: 1px solid #d4deec; border-radius: 10px; background: #fff; color: #214777; font-family: var(--font-sans); }
-.home-editor::backdrop { background: rgb(15 30 57 / 58%); }
+.home-editor { --site-focus: var(--p3-cyan); width: min(760px, calc(100% - 32px)); max-height: 90svh; margin: auto; padding: 0; border: 1px solid rgb(92 201 255 / 42%); border-block-start: 4px solid var(--p3-cyan); background: var(--p3-paper); color: var(--p3-ink); font-family: var(--font-sans); box-shadow: 0 24px 60px rgb(2 8 24 / 64%); }
+.home-editor::backdrop { background: rgb(4 11 29 / 72%); backdrop-filter: blur(4px); }
 .editor-shell { padding: 28px 32px; }
 .editor-header, .quote-editor-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .editor-header h2 { margin: 0; font-size: 22px; font-weight: 600; }
@@ -222,6 +291,11 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .editor-checkbox input { accent-color: #2857a5; }
 .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .editor-footer { display: flex; justify-content: flex-end; gap: 12px; padding-top: 22px; margin-top: 10px; border-top: 1px solid #dce5f1; }
+.listening-upload-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.listening-upload-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1px solid #08183b; background: #08183b; color: var(--p3-cyan); font-size: 12px; font-weight: 700; border-radius: 0; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.listening-upload-btn:hover:not(:disabled) { background: #1245b0; border-color: #1245b0; color: #ffffff; }
+.listening-upload-progress { width: 150px; height: 8px; accent-color: #1245b0; }
+.listening-upload-ok { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: #0e5a36; }
 .editor-footer .editor-save { background: #2857a5; color: #fff; padding: 10px 22px; }
 .editor-status, .editor-error { padding: 10px 12px; border-radius: 4px; font-size: 13px; line-height: 1.7; }
 .editor-status { background: #edf3fc; }

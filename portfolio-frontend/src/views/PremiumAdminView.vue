@@ -6,7 +6,7 @@ import axios from 'axios'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
 import PremiumAudienceEditor from '../components/PremiumAudienceEditor.vue'
 import { premiumUi } from '../locales/premium'
-import { getPremiumAccess, getPremiumList, publishPremiumAudio, uploadPremiumAudio } from '../services/premium'
+import { deletePremiumAudio, getPremiumAccess, getPremiumList, publishPremiumAudio, uploadPremiumAudio } from '../services/premium'
 import type { PremiumEpisode } from '../services/premium'
 import { premiumAudioUrl } from '../utils/premium'
 import '../styles/life.css'
@@ -33,6 +33,10 @@ const editorOpen = ref(false)
 const editor = ref<HTMLDialogElement | null>(null)
 const discardDialog = ref<HTMLDialogElement | null>(null)
 const noticeDialog = ref<HTMLDialogElement | null>(null)
+const deleteDialog = ref<HTMLDialogElement | null>(null)
+const episodeToDelete = ref<PremiumEpisode | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
 const notice = ref({ title: '', content: '', link: '' })
 let discardResolver: ((value: boolean) => void) | null = null
 let disposed = false
@@ -151,6 +155,32 @@ async function copyLink(uuid: string) {
     if (!disposed) showNotice(copy.value.copy, copy.value.copyFailed, url)
   }
 }
+function askDeleteEpisode(item: PremiumEpisode) {
+  if (!isAdmin.value) return
+  episodeToDelete.value = item
+  deleteError.value = ''
+  deleteDialog.value?.showModal()
+}
+function closeDeleteEpisode() {
+  if (!deleting.value) deleteDialog.value?.close()
+}
+async function confirmDeleteEpisode() {
+  if (!isAdmin.value || !episodeToDelete.value || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  const id = episodeToDelete.value.id
+  try {
+    await deletePremiumAudio(id)
+    if (!disposed) {
+      audioList.value = audioList.value.filter(item => item.id !== id)
+      deleteDialog.value?.close()
+    }
+  } catch (cause) {
+    if (!disposed) deleteError.value = report(cause, copy.value.deleteFailed)
+  } finally {
+    if (!disposed) deleting.value = false
+  }
+}
 function displayDate(value: string | null) {
   if (!value) return ''
   const date = new Date(value)
@@ -168,13 +198,16 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="life-scene premium-scene">
-    <FixedSiteBackground />
+    <FixedSiteBackground watermark="AUDIO" />
     <div class="life-page premium-page">
       <header class="life-header">
-        <h1 class="life-title">{{ isAdmin ? copy.adminTitle : copy.listenerTitle }}</h1>
+        <div>
+          <p class="life-eyebrow">PRIVATE AUDIO</p>
+          <h1 class="life-title">{{ isAdmin ? copy.adminTitle : copy.listenerTitle }}</h1>
+        </div>
         <div v-if="isAdmin" class="premium-header-actions">
-          <button type="button" class="life-action" @click="audienceEditor?.open()">{{ copy.manageListeners }}</button>
-          <button type="button" class="life-action" @click="openEditor"><span aria-hidden="true">＋</span>{{ copy.publish }}</button>
+          <button type="button" class="life-action premium-secondary-action" @click="audienceEditor?.open()">{{ copy.manageListeners }}</button>
+          <button type="button" class="life-action" @click="openEditor"><span aria-hidden="true">＋</span><span>{{ copy.publish }}</span></button>
         </div>
       </header>
       <p v-if="loading" class="life-state" role="status">{{ copy.loading }}</p>
@@ -191,6 +224,7 @@ onBeforeUnmount(() => {
           <div class="premium-row-actions">
             <RouterLink :to="playerLink(item.uuid)" target="_blank" rel="noopener noreferrer" class="life-inline-button">{{ copy.listen }} ↗</RouterLink>
             <button v-if="isAdmin" type="button" class="life-action" @click="copyLink(item.uuid)">{{ copy.copy }}</button>
+            <button v-if="isAdmin" type="button" class="life-inline-button" @click="askDeleteEpisode(item)">{{ copy.remove }}</button>
           </div>
         </li>
       </ul>
@@ -219,6 +253,15 @@ onBeforeUnmount(() => {
       </dialog>
       <dialog ref="noticeDialog" class="life-dialog" aria-labelledby="premium-notice-title">
         <div class="life-dialog-content"><div class="life-dialog-header"><h2 id="premium-notice-title">{{ notice.title }}</h2><button type="button" class="life-dialog-close" :aria-label="copy.close" @click="noticeDialog?.close()">×</button></div><p class="life-dialog-note" role="status">{{ notice.content }}</p><input v-if="notice.link" class="premium-link-copy" readonly :value="notice.link" :aria-label="copy.copy" @focus="($event.target as HTMLInputElement).select()" /><div class="life-dialog-actions"><button type="button" class="life-dialog-primary" @click="noticeDialog?.close()">{{ copy.confirm }}</button></div></div>
+      </dialog>
+      <dialog ref="deleteDialog" class="life-dialog" aria-labelledby="premium-delete-title" @click.self="closeDeleteEpisode" @cancel="deleting && $event.preventDefault()" @close="episodeToDelete = null">
+        <div class="life-dialog-content">
+          <div class="life-dialog-header"><h2 id="premium-delete-title">{{ copy.deleteTitle }}</h2><button type="button" class="life-dialog-close" :aria-label="copy.close" :disabled="deleting" @click="closeDeleteEpisode">×</button></div>
+          <p v-if="episodeToDelete">{{ episodeToDelete.title }}</p>
+          <p class="life-dialog-note">{{ copy.deleteNote }}</p>
+          <p v-if="deleteError" class="life-dialog-error" role="alert">{{ deleteError }}</p>
+          <div class="life-dialog-actions"><button type="button" :disabled="deleting" @click="closeDeleteEpisode">{{ copy.cancel }}</button><button type="button" class="life-dialog-danger" :disabled="deleting" @click="confirmDeleteEpisode">{{ deleting ? copy.deleting : copy.confirmDelete }}</button></div>
+        </div>
       </dialog>
     </Teleport>
   </section>

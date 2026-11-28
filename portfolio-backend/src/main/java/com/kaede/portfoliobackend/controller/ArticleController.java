@@ -4,23 +4,34 @@ import com.kaede.portfoliobackend.entity.Article;
 import com.kaede.portfoliobackend.entity.ArticleLike;
 import com.kaede.portfoliobackend.repository.ArticleLikeRepository;
 import com.kaede.portfoliobackend.repository.ArticleRepository;
+import com.kaede.portfoliobackend.service.CosStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/articles")// 允许前端跨域
 public class ArticleController {
+
+    private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\"'<>\\s)]+");
 
     @Autowired
     private ArticleRepository articleRepository;
 
     @Autowired
     private ArticleLikeRepository articleLikeRepository;
+
+    @Autowired(required = false)
+    private CosStorageService cosStorage;
 
     // 1. 获取所有文章 (按时间倒序)
     @GetMapping
@@ -49,10 +60,12 @@ public class ArticleController {
         return articleRepository.save(article);
     }
 
-    // 4. 更新文章 (管理员) - 对应前端的编辑功能
+    // 4. 更新文章 (管理员) - 对应前端的编辑功能，同步清理已移除的 COS 插图
     @PutMapping("/{id}")
     public ResponseEntity<?> updateArticle(@PathVariable Long id, @RequestBody Article articleDetails) {
         return articleRepository.findById(id).map(article -> {
+            Set<String> oldUrls = extractArticleUrls(article.getContent(), article.getCoverUrl());
+
             article.setTitle(articleDetails.getTitle());
             article.setContent(articleDetails.getContent());
             article.setSummary(articleDetails.getSummary());
@@ -60,17 +73,81 @@ public class ArticleController {
             article.setCoverUrl(articleDetails.getCoverUrl());
             // 注意：不更新 viewCount 和 likeCount，保留原数据
             articleRepository.save(article);
+
+            if (cosStorage != null && !oldUrls.isEmpty()) {
+                Set<String> newUrls = extractArticleUrls(article.getContent(), article.getCoverUrl());
+                for (String oldUrl : oldUrls) {
+                    if (!newUrls.contains(oldUrl)) {
+                        cosStorage.deleteManagedUrlQuietly(oldUrl, "articles/");
+                    }
+                }
+            }
             return ResponseEntity.ok("文章更新成功");
         }).orElse(ResponseEntity.notFound().build());
     }
 
-    // 5. 删除文章 (管理员)
+    // 5. 删除文章 (管理员) - 顺手清理该文章在 COS 上的全部插图
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteArticle(@PathVariable Long id) {
         return articleRepository.findById(id).map(article -> {
+            Set<String> urls = extractArticleUrls(article.getContent(), article.getCoverUrl());
             articleRepository.delete(article);
+            if (cosStorage != null) {
+                for (String url : urls) {
+                    cosStorage.deleteManagedUrlQuietly(url, "articles/");
+                }
+            }
             return ResponseEntity.ok("文章已删除");
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    public record CleanupImagesRequest(List<String> urls) {}
+
+    // 6. 清理编辑器中已上传但最终放弃/删除的未引用 COS 插图 (管理员)
+    @PostMapping("/cleanup-images")
+    public ResponseEntity<Map<String, Integer>> cleanupUnusedImages(@RequestBody(required = false) CleanupImagesRequest request) {
+        if (cosStorage == null || request == null || request.urls() == null || request.urls().isEmpty()) {
+            return ResponseEntity.ok(Map.of("deleted", 0));
+        }
+
+        Set<String> candidates = new LinkedHashSet<>();
+        for (String raw : request.urls()) {
+            if (raw == null || raw.isBlank()) continue;
+            String trimmed = raw.trim();
+            if (cosStorage.extractManagedKey(trimmed, "articles/") != null) {
+                candidates.add(trimmed);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return ResponseEntity.ok(Map.of("deleted", 0));
+        }
+
+        Set<String> referencedUrls = new LinkedHashSet<>();
+        for (Article article : articleRepository.findAll()) {
+            referencedUrls.addAll(extractArticleUrls(article.getContent(), article.getCoverUrl()));
+        }
+
+        int deleted = 0;
+        for (String url : candidates) {
+            if (!referencedUrls.contains(url)) {
+                cosStorage.deleteManagedUrlQuietly(url, "articles/");
+                deleted++;
+            }
+        }
+        return ResponseEntity.ok(Map.of("deleted", deleted));
+    }
+
+    public static Set<String> extractArticleUrls(String content, String coverUrl) {
+        Set<String> urls = new LinkedHashSet<>();
+        if (coverUrl != null && !coverUrl.isBlank()) {
+            Matcher m = URL_PATTERN.matcher(coverUrl);
+            while (m.find()) urls.add(m.group());
+        }
+        if (content != null && !content.isBlank()) {
+            Matcher m = URL_PATTERN.matcher(content);
+            while (m.find()) urls.add(m.group());
+        }
+        return urls;
     }
 
     /// 1. 点赞/取消点赞 (Toggle逻辑)

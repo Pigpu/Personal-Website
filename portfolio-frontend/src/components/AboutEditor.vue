@@ -177,14 +177,14 @@ onUnmounted(() => { loadRequest++; window.removeEventListener('beforeunload', be
 .about-editor { width: min(740px, calc(100% - 32px)); }
 .about-editor fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .about-editor fieldset:disabled { opacity: .6; }
-.about-editor label { display: block; font-size: 12px; font-weight: 500; margin: 20px 0 8px; }
-.about-editor input, .about-editor textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid #a7bbd8; border-radius: 4px; color: #214777; background: #f8faff; font-size: 14px; line-height: 1.8; }
+.about-editor label { display: block; font-size: 12px; font-weight: 600; color: #162e57; margin: 18px 0 7px; }
+.about-editor input, .about-editor textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid #96b4d9; color: var(--p3-ink); background: #ffffff; font-size: 14px; line-height: 1.75; }
 .about-editor textarea { resize: vertical; min-height: 90px; }
-.about-editor .about-editor-hint { color: #4a6382; font-size: 12px; margin: 0 0 20px; line-height: 1.9; }
-.about-languages { display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid #dce5f1; padding-bottom: 10px; margin-bottom: 22px; }
-.about-languages button[aria-pressed="true"] { background: #e8f0fc; color: #2857a5; font-weight: 600; }
-.about-discard { padding: 16px 18px; margin: 20px 0; border: 1px solid #b9cce5; border-radius: 4px; background: #edf3fc; }
-.about-discard h3 { font-size: 15px; font-weight: 600; margin: 0; }
-.about-discard p { font-size: 12px; color: #4a6382; }
+.about-editor .about-editor-hint { color: #425a7a; font-size: 12px; margin: 0 0 18px; line-height: 1.9; }
+.about-languages { display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid #d2e1f4; padding-bottom: 12px; margin-bottom: 20px; }
+.about-languages button[aria-pressed="true"] { border-color: #0e2c72; background: #0e2c72; color: #ffffff; font-weight: 700; }
+.about-discard { padding: 15px 18px; margin: 18px 0; border-inline-start: 3px solid var(--p3-cyan); background: #eaf2fd; }
+.about-discard h3 { font-size: 15px; font-weight: 700; color: #09183a; margin: 0; }
+.about-discard p { font-size: 12px; color: #425a7a; }
 .about-discard .life-dialog-actions { margin-top: 14px; }
 </style>

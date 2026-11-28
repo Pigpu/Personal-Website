@@ -1,11 +1,14 @@
 package com.kaede.portfoliobackend.controller;
 
+import com.kaede.portfoliobackend.service.CosStorageService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.File;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -25,6 +28,9 @@ public class FileController {
     @Value("${upload.base-url}")
     private String BASE_URL;
 
+    @Autowired(required = false)
+    private CosStorageService cosStorage;
+
     /**
      * 原有接口：保持不变 (供文章编辑器使用)
      * 路径: POST /api/upload
@@ -34,8 +40,28 @@ public class FileController {
     @PostMapping("/upload")
     public String upload(@RequestParam("image") MultipartFile file) {
         if (file.isEmpty()) return "上传失败";
+        if (cosStorage != null && cosStorage.isConfigured()) {
+            String originalFilename = file.getOriginalFilename();
+            String suffix = ".webp";
+            if (originalFilename != null && originalFilename.contains(".")) {
+                suffix = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase(Locale.ROOT);
+            }
+            String contentType = file.getContentType();
+            if (contentType == null || contentType.isBlank()) {
+                contentType = switch (suffix) {
+                    case ".webp" -> "image/webp";
+                    case ".jpg", ".jpeg" -> "image/jpeg";
+                    case ".png" -> "image/png";
+                    case ".gif" -> "image/gif";
+                    case ".avif" -> "image/avif";
+                    default -> "application/octet-stream";
+                };
+            }
+            CosStorageService.UploadedObject uploaded = cosStorage.uploadMultipartFile(file, "articles", suffix, contentType);
+            return uploaded.url();
+        }
         try {
-            // 为了保持兼容，老接口的文件继续存在 uploads 根目录下
+            // 未配置 COS 时兼容老接口，文件继续存在 uploads 根目录下
             String fileName = saveFile(file, "");
             return BASE_URL + fileName;
         } catch (IOException e) {
@@ -56,6 +82,40 @@ public class FileController {
             @RequestParam("type") String type) {
 
         if (file.isEmpty()) return ResponseEntity.badRequest().body("文件不能为空");
+
+        // 优先直传腾讯云 COS（已配置密钥时），未配置时自动降级到本地 uploads/
+        if (cosStorage != null && cosStorage.isConfigured()) {
+            String cosFolder = switch (type) {
+                case "cover" -> "projects/covers";
+                case "media" -> "projects/media";
+                case "attachment" -> "projects/files";
+                case "premium" -> "premium";
+                default -> "projects/others";
+            };
+            String originalFilename = file.getOriginalFilename();
+            String suffix = "";
+            if (originalFilename != null && originalFilename.contains(".")) {
+                suffix = originalFilename.substring(originalFilename.lastIndexOf(".")).toLowerCase(Locale.ROOT);
+            }
+            String contentType = file.getContentType();
+            if (contentType == null || contentType.isBlank()) {
+                contentType = switch (suffix) {
+                    case ".mp3" -> "audio/mpeg";
+                    case ".flac" -> "audio/flac";
+                    case ".m4a" -> "audio/mp4";
+                    case ".wav" -> "audio/wav";
+                    case ".ogg" -> "audio/ogg";
+                    case ".mp4" -> "video/mp4";
+                    case ".webm" -> "video/webm";
+                    case ".webp" -> "image/webp";
+                    case ".jpg", ".jpeg" -> "image/jpeg";
+                    case ".png" -> "image/png";
+                    default -> "application/octet-stream";
+                };
+            }
+            CosStorageService.UploadedObject uploaded = cosStorage.uploadMultipartFile(file, cosFolder, suffix, contentType);
+            return ResponseEntity.ok(uploaded.url());
+        }
 
         try {
             // 根据类型决定存放到哪个子文件夹

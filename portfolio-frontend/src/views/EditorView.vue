@@ -2,13 +2,14 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { MdEditor } from 'md-editor-v3'
-import 'md-editor-v3/lib/style.css'
 import axios from 'axios'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
+import P3RichEditor from '../components/P3RichEditor.vue'
 import { articleUi } from '../locales/articles'
 import { siteLanguage } from '../services/homepage'
-import { articleChanged, articlePayload, DRAFT_KEY, emptyArticle, parseArticleDraft, plainExcerpt } from '../utils/articles'
+import { preparePhotoForUpload } from '../services/lifePhotos'
+import { articleChanged, articlePayload, DRAFT_KEY, emptyArticle, extractAllImageUrls, findOrphanUploadedUrls, isArticleBodyEmpty, parseArticleDraft } from '../utils/articles'
+import { normalizeArticleHtml } from '../utils/articleContent'
 import type { Article, ArticleDraft } from '../utils/articles'
 import '../styles/life.css'
 
@@ -36,16 +37,51 @@ const leaveDialog = ref<HTMLDialogElement | null>(null)
 const successDialog = ref<HTMLDialogElement | null>(null)
 let leaveResolver: ((leave: boolean) => void) | null = null
 let returnTimer: ReturnType<typeof setTimeout> | undefined
+const sessionUploadedUrls = new Set<string>()
 const categoryOptions = computed(() => [...new Set(['技术', '生活', '杂谈', '其他', form.category])])
 const busy = computed(() => isSubmitting.value || uploadedImages.value > 0)
 const draftStatus = computed(() => !isEditMode.value && draftReady.value && isModified.value ? draftUnavailable.value ? copy.value.draftUnavailable : copy.value.draftSaved : '')
+
+async function requestCosImageCleanup(urls: string[], keepalive = false) {
+  if (!isAdmin.value || !urls.length) return
+  if (keepalive && typeof fetch === 'function') {
+    const token = localStorage.getItem('token')
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (token) headers.Authorization = `Bearer ${token}`
+    try {
+      void fetch('/api/articles/cleanup-images', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ urls }),
+        keepalive: true,
+      })
+    } catch { /* Best-effort cleanup on unload. */ }
+    return
+  }
+  try {
+    await axios.post('/api/articles/cleanup-images', { urls })
+  } catch { /* Non-fatal: backend safety checks prevent data loss. */ }
+}
+
+async function cleanupSessionOrphans(keptContent: string, keepalive = false) {
+  if (!sessionUploadedUrls.size) return
+  const orphans = findOrphanUploadedUrls(sessionUploadedUrls, keptContent)
+  if (!orphans.length) return
+  for (const url of orphans) sessionUploadedUrls.delete(url)
+  await requestCosImageCleanup(orphans, keepalive)
+}
 
 function categoryLabel(value: string) {
   const labels: Record<string, string> = { '技术': copy.value.categoryTech, '生活': copy.value.categoryLife, '杂谈': copy.value.categoryThoughts, '其他': copy.value.categoryOther }
   return labels[value] || value
 }
 function report(cause: unknown, fallback: string) {
-  return axios.isAxiosError(cause) && [401, 403].includes(cause.response?.status || 0) ? copy.value.authFailed : fallback
+  if (axios.isAxiosError(cause)) {
+    if ([401, 403].includes(cause.response?.status || 0)) return copy.value.authFailed
+    const msg = typeof cause.response?.data?.message === 'string' ? cause.response.data.message.trim() : ''
+    if (msg && [400, 502, 503].includes(cause.response?.status || 0)) return msg
+  }
+  return fallback
 }
 function persistDraft() {
   if (!isAdmin.value || isEditMode.value || loading.value || !draftReady.value || saveSucceeded.value) return
@@ -56,6 +92,7 @@ function persistDraft() {
   } catch { draftUnavailable.value = true }
 }
 watch(() => ({ ...form }), persistDraft)
+
 async function loadData() {
   if (!isAdmin.value) { loading.value = false; return }
   loading.value = true
@@ -71,7 +108,8 @@ async function loadData() {
       const id = route.query.id
       if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) throw new Error('Invalid article id')
       const article = (await axios.get<Article>(`/api/articles/${id}`)).data
-      const loaded = { title: article.title, content: article.content || '', category: article.category || '技术' }
+      const normalizedContent = normalizeArticleHtml(article.content || '')
+      const loaded = { title: article.title, content: normalizedContent, category: article.category || '技术' }
       Object.assign(form, loaded)
       baseline.value = { ...loaded }
       draftReady.value = true
@@ -85,7 +123,12 @@ async function loadData() {
   finally { loading.value = false }
 }
 function restoreDraft() {
-  if (pendingDraft.value) Object.assign(form, pendingDraft.value)
+  if (pendingDraft.value) {
+    Object.assign(form, {
+      ...pendingDraft.value,
+      content: normalizeArticleHtml(pendingDraft.value.content),
+    })
+  }
   pendingDraft.value = null
   draftReady.value = true
   draftDialog.value?.close()
@@ -93,28 +136,37 @@ function restoreDraft() {
   persistDraft()
 }
 function startFresh() {
+  const discardedUrls = pendingDraft.value ? Array.from(extractAllImageUrls(pendingDraft.value.content)) : []
   try { localStorage.removeItem(DRAFT_KEY) } catch { draftUnavailable.value = true }
   pendingDraft.value = null
   draftReady.value = true
   draftDialog.value?.close()
+  if (discardedUrls.length) void requestCosImageCleanup(discardedUrls)
 }
-function cancelDraft() { draftDialog.value?.close(); void router.push('/articles') }
+function cancelDraft() { draftDialog.value?.close(); void router.push('/articles?tab=notes') }
 function keepEditing() {
   const resolve = leaveResolver
   leaveResolver = null
   leaveDialog.value?.close()
   resolve?.(false)
 }
-function confirmLeave() {
+async function confirmLeave() {
   persistDraft()
+  const kept = isEditMode.value ? '' : form.content
+  await cleanupSessionOrphans(kept)
   const resolve = leaveResolver
   leaveResolver = null
   leaveDialog.value?.close()
   resolve?.(true)
 }
-function requestLeave(): boolean | Promise<boolean> {
+async function requestLeave(): Promise<boolean> {
   if (busy.value) { error.value = copy.value.waitForSave; return false }
-  if (saveSucceeded.value || !isModified.value) return true
+  if (saveSucceeded.value || !isModified.value) {
+    if (!saveSucceeded.value) {
+      await cleanupSessionOrphans(isEditMode.value ? '' : form.content)
+    }
+    return true
+  }
   persistDraft()
   leaveResolver?.(false)
   return new Promise(resolve => {
@@ -129,26 +181,39 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   persistDraft()
   if ((isModified.value && !saveSucceeded.value) || busy.value) { event.preventDefault(); event.returnValue = '' }
 }
-async function onUploadImg(files: File[], callback: (urls: string[]) => void) {
-  if (!isAdmin.value) return
+function handlePageHide() {
+  if (saveSucceeded.value) return
+  void cleanupSessionOrphans(isEditMode.value ? '' : form.content, true)
+}
+
+async function handleUploadImages(files: File[]): Promise<string[]> {
+  if (!isAdmin.value || !files.length) return []
   uploadedImages.value += files.length
   error.value = ''
   try {
-    const urls = await Promise.all(files.map(async file => {
+    const urls: string[] = []
+    for (const file of files) {
+      const prepared = await preparePhotoForUpload(file)
       const body = new FormData()
-      body.append('image', file)
+      body.append('image', prepared.fullFile)
       const result = await axios.post<string>('/api/upload', body, { responseType: 'text' })
       const url = result.data.trim()
       if (!/^https?:\/\//i.test(url) && !url.startsWith('/uploads/')) throw new Error('Invalid upload response')
-      return url
-    }))
-    callback(urls)
-  } catch (cause) { error.value = report(cause, copy.value.uploadFailed); callback([]) }
-  finally { uploadedImages.value -= files.length }
+      sessionUploadedUrls.add(url)
+      urls.push(url)
+    }
+    return urls
+  } catch (cause) {
+    error.value = report(cause, copy.value.uploadFailed)
+    return []
+  } finally {
+    uploadedImages.value = Math.max(0, uploadedImages.value - files.length)
+  }
 }
+
 async function saveArticle() {
-  if (!isAdmin.value || loading.value || !draftReady.value || loadError.value || busy.value || saveSucceeded.value) return
-  if (!form.title.trim() || !form.content.trim()) { error.value = copy.value.required; return }
+  if (!isAdmin.value || loading.value || loadError.value || busy.value || saveSucceeded.value) return
+  if (!form.title.trim() || isArticleBodyEmpty(form.content)) { error.value = copy.value.required; return }
   isSubmitting.value = true
   error.value = ''
   const saved = { ...form }
@@ -156,88 +221,199 @@ async function saveArticle() {
     const payload = articlePayload(saved)
     if (isEditMode.value) await axios.put(`/api/articles/${route.query.id}`, payload)
     else await axios.post('/api/articles', payload)
+    await cleanupSessionOrphans(saved.content)
+    sessionUploadedUrls.clear()
     baseline.value = saved
     saveSucceeded.value = true
-    if (!isEditMode.value) { try { localStorage.removeItem(DRAFT_KEY) } catch { /* Publishing succeeded even when local storage is unavailable. */ } }
+    if (!isEditMode.value) { try { localStorage.removeItem(DRAFT_KEY) } catch { /* Optional cleanup. */ } }
     successDialog.value?.showModal()
-    returnTimer = setTimeout(() => { void router.push('/articles') }, 1000)
+    returnTimer = setTimeout(() => { void router.push('/articles?tab=notes') }, 1200)
   } catch (cause) { error.value = report(cause, copy.value.saveFailed) }
   finally { isSubmitting.value = false }
 }
-onMounted(() => { void loadData(); window.addEventListener('beforeunload', handleBeforeUnload) })
+
+onMounted(() => {
+  void loadData()
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  window.addEventListener('pagehide', handlePageHide)
+})
 onUnmounted(() => {
-  persistDraft()
   window.removeEventListener('beforeunload', handleBeforeUnload)
+  window.removeEventListener('pagehide', handlePageHide)
+  if (!saveSucceeded.value) void cleanupSessionOrphans(isEditMode.value ? '' : form.content, true)
   if (returnTimer) clearTimeout(returnTimer)
   leaveResolver?.(false)
-  leaveResolver = null
 })
 </script>
 
 <template>
   <div class="life-scene">
-    <FixedSiteBackground />
+    <FixedSiteBackground watermark="STUDIO" />
     <div class="life-page editor-page">
-      <router-link to="/articles" class="editor-back"><span aria-hidden="true">←</span>{{ copy.back }}</router-link>
-      <header class="life-header editor-heading"><div><p class="life-eyebrow">WRITE A LITTLE</p><h1 class="life-title">{{ isEditMode ? copy.editorEdit : copy.editorNew }}</h1></div></header>
-      <div v-if="!isAdmin" class="life-state"><p>{{ copy.adminOnly }}</p><router-link to="/login" class="life-action">{{ copy.login }}</router-link></div>
-      <p v-else-if="loading" class="life-state" role="status">{{ copy.loading }}</p>
-      <div v-else-if="loadError" class="life-state" role="alert"><p>{{ loadError }}</p><button type="button" class="life-action" @click="loadData">{{ copy.retry }}</button></div>
-      <template v-else>
-        <p v-if="error" class="editor-error" role="alert">{{ error }}</p>
-        <p v-if="notice" class="editor-notice" role="status">{{ notice }}</p>
-        <form class="editor-fields" @submit.prevent="saveArticle">
-          <div class="editor-category"><label for="article-category">{{ copy.category }}</label><select id="article-category" v-model="form.category" :disabled="busy || !draftReady || saveSucceeded"><option v-for="value in categoryOptions" :key="value" :value="value">{{ categoryLabel(value) }}</option></select></div>
-          <div class="editor-title"><label for="article-title">{{ copy.titleLabel }}</label><input id="article-title" v-model="form.title" :placeholder="copy.titlePlaceholder" :disabled="busy || !draftReady || saveSucceeded" required /></div>
-          <button type="submit" class="life-action editor-publish" :disabled="busy || !draftReady || saveSucceeded">{{ isSubmitting ? copy.saving : uploadedImages ? copy.uploading : isEditMode ? copy.save : copy.publish }}</button>
-        </form>
-        <div class="editor-paper" :inert="isSubmitting || !draftReady || saveSucceeded">
-          <MdEditor v-model="form.content" theme="light" :language="locale === 'zh' ? 'zh-CN' : 'en-US'" :placeholder="copy.bodyPlaceholder" class="life-markdown-editor" @onUploadImg="onUploadImg" @onSave="saveArticle" />
-        </div>
+      <div class="editor-top">
+        <router-link to="/articles?tab=notes" class="editor-back"><span aria-hidden="true">←</span><span>{{ copy.back }}</span></router-link>
         <p v-if="draftStatus" class="editor-draft-status" role="status">{{ draftStatus }}</p>
-      </template>
+      </div>
+      <header class="life-header editor-header">
+        <div>
+          <p class="life-eyebrow">LIFE // STUDIO</p>
+          <h1 class="life-title">{{ isEditMode ? copy.editorEdit : copy.editorNew }}</h1>
+        </div>
+        <button v-if="isAdmin && !loading && !loadError" type="button" class="life-action" :disabled="busy || saveSucceeded" @click="saveArticle">
+          {{ isSubmitting ? copy.saving : uploadedImages ? copy.uploading : isEditMode ? copy.save : copy.publish }}
+        </button>
+      </header>
+
+      <div v-if="!isAdmin" class="life-state">
+        <p>{{ copy.adminOnly }}</p>
+        <router-link to="/login" class="life-action">{{ copy.login }}</router-link>
+      </div>
+      <p v-else-if="loading" class="life-state" role="status">{{ copy.loading }}</p>
+      <div v-else-if="loadError" class="life-state" role="alert">
+        <p>{{ loadError }}</p>
+        <button type="button" class="life-action" @click="loadData">{{ copy.retry }}</button>
+      </div>
+
+      <form v-else class="editor-form" :aria-busy="busy" @submit.prevent="saveArticle">
+        <p v-if="notice" class="editor-notice" role="status">{{ notice }}</p>
+        <p v-if="error" class="editor-error" role="alert">{{ error }}</p>
+
+        <div class="editor-meta">
+          <div class="editor-title-field">
+            <label for="article-title">{{ copy.titleLabel }}</label>
+            <input id="article-title" v-model="form.title" :placeholder="copy.titlePlaceholder" :disabled="busy || saveSucceeded" required />
+          </div>
+          <div class="editor-category-field">
+            <label for="article-category">{{ copy.category }}</label>
+            <select id="article-category" v-model="form.category" :disabled="busy || saveSucceeded">
+              <option v-for="option in categoryOptions" :key="option" :value="option">{{ categoryLabel(option) }}</option>
+            </select>
+          </div>
+        </div>
+
+        <P3RichEditor
+          v-model="form.content"
+          :placeholder="copy.bodyPlaceholder"
+          :disabled="busy || saveSucceeded"
+          :uploading="uploadedImages > 0"
+          :on-upload-images="handleUploadImages"
+        />
+      </form>
     </div>
+
     <Teleport to="body">
-      <dialog ref="leaveDialog" class="life-dialog" aria-labelledby="editor-leave-title" @cancel.prevent="keepEditing" @click.self="keepEditing" @close="leaveResolver && keepEditing()">
-        <div class="life-dialog-content"><header class="life-dialog-header"><h2 id="editor-leave-title">{{ copy.leaveTitle }}</h2></header><p>{{ copy.leaveHint }}</p><p class="life-dialog-note">{{ isEditMode ? copy.leaveEditHint : draftUnavailable ? copy.draftUnavailable : copy.leaveNewHint }}</p><footer class="life-dialog-actions"><button type="button" @click="confirmLeave">{{ copy.leave }}</button><button type="button" class="life-dialog-primary" autofocus @click="keepEditing">{{ copy.keepEditing }}</button></footer></div>
+      <dialog ref="draftDialog" class="life-dialog" aria-labelledby="draft-title" @cancel.prevent="cancelDraft">
+        <div class="life-dialog-content">
+          <header class="life-dialog-header"><h2 id="draft-title">{{ copy.draftTitle }}</h2></header>
+          <p class="life-dialog-note">{{ copy.draftHint }}</p>
+          <footer class="life-dialog-actions">
+            <button type="button" @click="startFresh">{{ copy.startFresh }}</button>
+            <button type="button" class="life-dialog-primary" @click="restoreDraft">{{ copy.restore }}</button>
+          </footer>
+        </div>
       </dialog>
-      <dialog ref="draftDialog" class="life-dialog" aria-labelledby="editor-draft-title" @cancel.prevent="cancelDraft">
-        <div class="life-dialog-content"><header class="life-dialog-header"><h2 id="editor-draft-title">{{ copy.draftTitle }}</h2><button type="button" class="life-dialog-close" :aria-label="copy.close" @click="cancelDraft">×</button></header><p class="life-dialog-note">{{ copy.draftHint }}</p><div class="draft-preview"><strong>{{ pendingDraft?.title }}</strong><p>{{ plainExcerpt(pendingDraft?.content, 120) }}</p></div><footer class="life-dialog-actions"><button type="button" @click="startFresh">{{ copy.startFresh }}</button><button type="button" class="life-dialog-primary" @click="restoreDraft">{{ copy.restore }}</button></footer></div>
+      <dialog ref="leaveDialog" class="life-dialog" aria-labelledby="leave-title" @cancel.prevent="keepEditing" @click.self="keepEditing" @close="keepEditing">
+        <div class="life-dialog-content">
+          <header class="life-dialog-header"><h2 id="leave-title">{{ copy.leaveTitle }}</h2></header>
+          <p class="life-dialog-note">{{ isEditMode ? copy.leaveEditHint : copy.leaveNewHint }}</p>
+          <footer class="life-dialog-actions">
+            <button type="button" @click="confirmLeave">{{ copy.leave }}</button>
+            <button type="button" class="life-dialog-primary" @click="keepEditing">{{ copy.keepEditing }}</button>
+          </footer>
+        </div>
       </dialog>
-      <dialog ref="successDialog" class="life-dialog" aria-labelledby="editor-success-title"><div class="life-dialog-content"><h2 id="editor-success-title">{{ isEditMode ? copy.updated : copy.published }}</h2><p class="life-dialog-note" role="status">{{ copy.returning }}</p></div></dialog>
+      <dialog ref="successDialog" class="life-dialog" aria-labelledby="saved-title">
+        <div class="life-dialog-content">
+          <header class="life-dialog-header"><h2 id="saved-title">{{ isEditMode ? copy.updated : copy.published }}</h2></header>
+          <p>{{ copy.returning }}</p>
+          <footer class="life-dialog-actions"><router-link to="/articles?tab=notes" class="editor-success-link">{{ copy.back }} →</router-link></footer>
+        </div>
+      </dialog>
     </Teleport>
   </div>
 </template>
 
 <style scoped>
-.editor-page { width: min(1280px, calc(100% - 96px)); }
-.editor-back { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; color: var(--site-muted); text-decoration: none; margin-bottom: 28px; }
-.editor-back:hover { color: #fff; }
-.editor-heading { margin-bottom: 32px; }
-.editor-heading .life-title { font-size: clamp(28px, 3vw, 40px); }
-.editor-fields { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; align-items: end; gap: 20px; margin: 0 0 22px; }
-.editor-fields label { display: block; font-size: 12px; color: var(--site-muted); margin-bottom: 9px; }
-.editor-fields input, .editor-fields select { --site-focus: #2857a5; display: block; width: 100%; min-width: 0; background: #fff; color: #214777; border: 1px solid #d4deec; border-radius: 4px; padding: 11px 14px; min-height: 47px; font-size: 15px; }
-.editor-fields input::placeholder { color: #607089; font-size: 14px; }
-.editor-fields .editor-publish { background: #fff; color: #2857a5; border-color: #fff; min-height: 47px; }
-.editor-paper { --site-focus: #2857a5; border: 1px solid rgb(255 255 255 / 55%); border-radius: 5px; overflow: hidden; background: #fff; color: #214777; }
-.life-markdown-editor { height: max(560px, 68vh); }
-.editor-paper :deep(.md-editor) { --md-color: #214777; --md-hover-color: #2857a5; --md-bk-color: #fff; --md-border-color: #dce5f1; font-family: var(--font-sans); }
-.editor-paper :deep(.md-editor-preview) { color: #214777; }
-.editor-error { padding: 12px 16px; color: #9b332e; background: #fff0ef; border-radius: 4px; margin: 0 0 20px; font-size: 13px; line-height: 1.8; }
-.editor-notice { margin: 0 0 20px; font-size: 12px; color: var(--site-muted); }
-.editor-draft-status { margin: 14px 0 0; font-size: 11px; line-height: 1.8; color: var(--site-muted); }
-.draft-preview { padding: 12px 14px; border-left: 2px solid #b4c8e5; background: #f6f8fc; margin: 20px 0; }
-.draft-preview strong { font-size: 14px; font-weight: 500; }
-.draft-preview p { margin: 8px 0 0; color: #4a6382; font-size: 12px; }
-@media (max-width: 900px) { .editor-page { width: calc(100% - 64px); } }
-@media (max-width: 640px) {
-  .editor-page { width: calc(100% - 40px); }
-  .editor-fields { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
-  .editor-title { grid-column: 1 / -1; grid-row: 1; }
-  .editor-category { grid-row: 2; }
-  .editor-publish { grid-row: 2; }
-  .editor-fields input, .editor-fields select { font-size: 14px; }
-  .life-markdown-editor { height: max(520px, 68vh); }
+.editor-page {
+  width: min(1320px, calc(100% - clamp(48px, 6.2vw, 112px)));
+}
+.editor-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.editor-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgb(6 17 44 / 76%);
+  border: 1px solid rgb(92 201 255 / 30%);
+  color: var(--p3-ice);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  transition: background-color .14s ease, color .14s ease;
+}
+.editor-back:hover { background: var(--p3-cyan); color: var(--p3-ink); }
+.editor-draft-status { margin: 0; font-size: 0.78rem; color: #a7d4ff; }
+.editor-header { margin-bottom: 26px; }
+.editor-notice, .editor-error {
+  margin: 0 0 18px;
+  padding: 11px 16px;
+  font-size: 0.84rem;
+  line-height: 1.7;
+  border-inline-start: 4px solid var(--p3-cyan);
+  background: rgb(7 20 52 / 86%);
+  color: #e4f2ff;
+}
+.editor-error { border-inline-start-color: var(--p3-vermilion); color: #ffd4d0; }
+.editor-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 18px;
+  margin-bottom: 20px;
+  padding: 18px 22px;
+  background: linear-gradient(148deg, rgb(7 20 52 / 90%) 0%, rgb(5 14 36 / 92%) 100%);
+  border: 1px solid rgb(92 201 255 / 26%);
+  border-inline-start: 4px solid var(--p3-cyan);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+}
+.editor-meta label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--p3-ice);
+}
+.editor-meta input,
+.editor-meta select {
+  width: 100%;
+  padding: 10px 13px;
+  border: 1px solid rgb(92 201 255 / 36%);
+  background: rgb(4 11 29 / 86%);
+  color: var(--p3-paper);
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+.editor-meta input::placeholder { color: rgb(164 204 244 / 52%); }
+.editor-meta select option { background: #071538; color: var(--p3-paper); }
+.editor-success-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  background: #08183b;
+  color: var(--p3-cyan);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+@media (max-width: 720px) {
+  .editor-meta { grid-template-columns: 1fr; padding: 16px; }
 }
 </style>

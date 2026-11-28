@@ -29,6 +29,7 @@ export function sortedArticles(articles: Article[], key: ArticleSort, direction:
 export function plainExcerpt(value: string | null | undefined, length = 160): string {
   const text = (value || '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<pre[\s\S]*?<\/pre>/gi, ' ')
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/!\[[^\]]*\]\[[^\]]*\]/g, ' ')
@@ -42,6 +43,12 @@ export function plainExcerpt(value: string | null | undefined, length = 160): st
   const characters = Array.from(text)
   return characters.length > length ? characters.slice(0, length).join('') + '…' : text
 }
+export function isArticleBodyEmpty(value: string | null | undefined): boolean {
+  const raw = (value || '').trim()
+  if (!raw || raw === '# 开始你的写作...') return true
+  if (/<img\b/i.test(raw)) return false
+  return plainExcerpt(raw, 4).length === 0
+}
 export function articleChanged(value: ArticleDraft, baseline: ArticleDraft): boolean {
   return value.title !== baseline.title || value.content !== baseline.content || value.category !== baseline.category
 }
@@ -52,11 +59,36 @@ export function parseArticleDraft(value: string | null): ArticleDraft | null {
     if (!parsed || typeof parsed !== 'object') return null
     const draft = parsed as Record<string, unknown>
     if (typeof draft.title !== 'string' || typeof draft.content !== 'string') return null
-    if (!draft.title.trim() && (!draft.content.trim() || draft.content.trim() === '# 开始你的写作...') && (typeof draft.category !== 'string' || draft.category === '技术')) return null
+    if (!draft.title.trim() && isArticleBodyEmpty(draft.content) && (typeof draft.category !== 'string' || draft.category === '技术')) return null
     return { title: draft.title, content: draft.content, category: typeof draft.category === 'string' ? draft.category : '技术' }
   } catch { return null }
 }
+export function extractFirstImageUrl(content: string | null | undefined): string {
+  const source = content || ''
+  const mdMatch = source.match(/!\[[^\]]*\]\(\s*<?([^\s)>]+)>?(?:\s+["'][^)]*)?\s*\)/)
+  if (mdMatch?.[1]) return mdMatch[1]
+  const htmlMatch = source.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)
+  return htmlMatch?.[1] || ''
+}
+export function extractAllImageUrls(content: string | null | undefined): Set<string> {
+  const urls = new Set<string>()
+  const source = content || ''
+  for (const match of source.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+    if (match[1]) urls.add(match[1])
+  }
+  for (const match of source.matchAll(/!\[[^\]]*\]\(\s*<?([^\s)>]+)>?(?:\s+["'][^)]*)?\s*\)/g)) {
+    if (match[1]) urls.add(match[1])
+  }
+  return urls
+}
+export function findOrphanUploadedUrls(uploadedUrls: Iterable<string>, keptContent: string | null | undefined): string[] {
+  const kept = extractAllImageUrls(keptContent)
+  const orphans: string[] = []
+  for (const url of uploadedUrls) {
+    if (url && !kept.has(url)) orphans.push(url)
+  }
+  return orphans
+}
 export function articlePayload(value: ArticleDraft) {
-  const match = value.content.match(/!\[[^\]]*\]\(\s*<?([^\s)>]+)>?(?:\s+["'][^)]*)?\s*\)/)
-  return { ...value, title: value.title.trim(), coverUrl: match?.[1] || '', summary: plainExcerpt(value.content) }
+  return { ...value, title: value.title.trim(), coverUrl: extractFirstImageUrl(value.content), summary: plainExcerpt(value.content) }
 }

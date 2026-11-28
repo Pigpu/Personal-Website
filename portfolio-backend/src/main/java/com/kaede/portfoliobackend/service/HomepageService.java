@@ -2,9 +2,11 @@ package com.kaede.portfoliobackend.service;
 
 import com.kaede.portfoliobackend.entity.*;
 import com.kaede.portfoliobackend.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
@@ -16,7 +18,14 @@ import java.util.regex.Pattern;
 @Service
 @Transactional(readOnly = true)
 public class HomepageService {
-    public record TranslationInput(String desc1, String desc2, String contactPublic, String contactProf) {}
+    public record TranslationInput(
+            String desc1,
+            String desc2,
+            String contactPublic,
+            String contactProf,
+            String welcomeTitle,
+            String welcomeSubtitle
+    ) {}
     public record ProfileInput(Map<String, TranslationInput> translations) {}
     public record QuoteInput(String content, String source, String language, boolean enabled) {}
     public record ListeningInput(String artist, String title, String url, boolean enabled) {}
@@ -24,17 +33,35 @@ public class HomepageService {
     public record HomepageContent(Map<String, HomepageTranslation> translations, HomepageListening listening) {}
 
     private static final Set<String> LANGUAGES = Set.of("zh", "en", "ja");
-    private static final Pattern SONG_ID = Pattern.compile("(?:^|&)id=([1-9][0-9]*)(?:&|$)");
+    private static final Pattern UNSAFE_URL_CHARS = Pattern.compile("[\\u0000-\\u001f\\u007f\\\\]");
+    private static final long MAX_AUDIO_BYTES = 80L * 1024 * 1024;
+    private static final Map<String, String> AUDIO_EXT_MIME = Map.of(
+            ".mp3", "audio/mpeg",
+            ".flac", "audio/flac",
+            ".m4a", "audio/mp4",
+            ".wav", "audio/wav",
+            ".ogg", "audio/ogg",
+            ".aac", "audio/aac",
+            ".opus", "audio/opus",
+            ".webm", "audio/webm"
+    );
     private final HomepageTranslationRepository translations;
     private final HomepageQuoteRepository quotes;
     private final HomepageListeningRepository listening;
     private final HomepageCountdownRepository countdown;
+    private final CosStorageService cosStorage;
 
     public HomepageService(HomepageTranslationRepository translations, HomepageQuoteRepository quotes, HomepageListeningRepository listening, HomepageCountdownRepository countdown) {
+        this(translations, quotes, listening, countdown, null);
+    }
+
+    @Autowired
+    public HomepageService(HomepageTranslationRepository translations, HomepageQuoteRepository quotes, HomepageListeningRepository listening, HomepageCountdownRepository countdown, CosStorageService cosStorage) {
         this.translations = translations;
         this.quotes = quotes;
         this.listening = listening;
         this.countdown = countdown;
+        this.cosStorage = cosStorage;
     }
 
     public HomepageContent getContent() {
@@ -57,6 +84,8 @@ public class HomepageService {
             item.setDesc2(text(value.desc2(), 5000));
             item.setContactPublic(text(value.contactPublic(), 5000));
             item.setContactProf(text(value.contactProf(), 5000));
+            item.setWelcomeTitle(text(value.welcomeTitle(), 200));
+            item.setWelcomeSubtitle(text(value.welcomeSubtitle(), 500));
             translations.save(item);
         }
         return getContent();
@@ -109,6 +138,30 @@ public class HomepageService {
         return getCountdown().orElseThrow();
     }
 
+    public CosStorageService.UploadedObject uploadListeningAudio(MultipartFile file) {
+        if (file == null || file.isEmpty()) throw badRequest("请选择要上传的音频文件");
+        if (file.getSize() > MAX_AUDIO_BYTES) throw badRequest("音频文件大小不能超过 80MB");
+        if (cosStorage == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "COS 存储服务未初始化");
+        }
+        String original = Objects.requireNonNullElse(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT).trim();
+        String ext = "";
+        int dot = original.lastIndexOf('.');
+        if (dot >= 0) ext = original.substring(dot);
+        String contentType = AUDIO_EXT_MIME.get(ext);
+        if (contentType == null) {
+            String rawMime = Objects.requireNonNullElse(file.getContentType(), "").toLowerCase(Locale.ROOT).trim();
+            if ("audio/mpeg".equals(rawMime) || "audio/mp3".equals(rawMime)) { ext = ".mp3"; contentType = "audio/mpeg"; }
+            else if ("audio/flac".equals(rawMime)) { ext = ".flac"; contentType = "audio/flac"; }
+            else if ("audio/mp4".equals(rawMime) || "audio/x-m4a".equals(rawMime)) { ext = ".m4a"; contentType = "audio/mp4"; }
+            else if ("audio/wav".equals(rawMime) || "audio/x-wav".equals(rawMime)) { ext = ".wav"; contentType = "audio/wav"; }
+            else if ("audio/ogg".equals(rawMime)) { ext = ".ogg"; contentType = "audio/ogg"; }
+            else if ("audio/aac".equals(rawMime)) { ext = ".aac"; contentType = "audio/aac"; }
+            else throw badRequest("仅支持 MP3 / FLAC / M4A / WAV / OGG / AAC 音频格式");
+        }
+        return cosStorage.uploadMultipartFile(file, "listening", ext, contentType);
+    }
+
     @Transactional
     public HomepageListening saveListening(ListeningInput input) {
         if (input == null) throw badRequest("请填写歌曲信息");
@@ -116,32 +169,42 @@ public class HomepageService {
         String title = text(input.title(), 200);
         String url = text(input.url(), 2000);
         if (input.enabled() && (artist.isBlank() || title.isBlank() || url.isBlank())) {
-            throw badRequest("显示最近在听时，请填写歌手、歌名和网易云歌曲链接");
+            throw badRequest("显示最近在听时，请填写歌手、歌名和音频文件链接");
         }
         if (!url.isBlank()) url = normalizeSongUrl(url);
+        String previousUrl = listening.findById(1L).map(HomepageListening::getUrl).orElse("");
         listening.saveCurrent(artist, title, url, input.enabled());
-        return getListening();
+        HomepageListening saved = getListening();
+        if (cosStorage != null && previousUrl != null && !previousUrl.isBlank() && !previousUrl.equals(url)) {
+            cosStorage.deleteManagedUrlQuietly(previousUrl, "listening/");
+        }
+        return saved;
     }
 
     public static String normalizeSongUrl(String value) {
+        String trimmed = Objects.requireNonNullElse(value, "").trim();
+        if (trimmed.isEmpty() || UNSAFE_URL_CHARS.matcher(trimmed).find()) {
+            throw badRequest("请填写有效的 HTTPS 音频文件链接（如腾讯云 COS 文件地址）");
+        }
+        if (trimmed.startsWith("/uploads/")) {
+            if (trimmed.length() <= "/uploads/".length() || trimmed.contains("..") || trimmed.contains("//")) {
+                throw badRequest("请填写有效的 HTTPS 音频文件链接（如腾讯云 COS 文件地址）");
+            }
+            return trimmed;
+        }
         try {
-            URI uri = URI.create(value);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo() != null
+            URI uri = URI.create(trimmed);
+            String path = uri.getRawPath();
+            if (!"https".equalsIgnoreCase(uri.getScheme())
+                    || uri.getUserInfo() != null
+                    || uri.getHost() == null || uri.getHost().isBlank()
                     || (uri.getPort() != -1 && uri.getPort() != 443)
-                    || !("music.163.com".equalsIgnoreCase(uri.getHost()) || "y.music.163.com".equalsIgnoreCase(uri.getHost()))) {
+                    || path == null || path.length() <= 1 || !path.startsWith("/")) {
                 throw new IllegalArgumentException();
             }
-            URI song = uri;
-            if (uri.getRawFragment() != null && uri.getRawFragment().startsWith("/song?")) {
-                if (!(uri.getPath().isEmpty() || uri.getPath().equals("/"))) throw new IllegalArgumentException();
-                song = URI.create("https://music.163.com" + uri.getRawFragment());
-            }
-            if (!Set.of("/song", "/song/", "/m/song").contains(song.getPath())) throw new IllegalArgumentException();
-            var match = SONG_ID.matcher(Objects.requireNonNullElse(song.getRawQuery(), ""));
-            if (!match.find()) throw new IllegalArgumentException();
-            return "https://music.163.com/#/song?id=" + match.group(1);
+            return trimmed;
         } catch (IllegalArgumentException exception) {
-            throw badRequest("请填写有效的 HTTPS 网易云歌曲链接（包含歌曲 id）");
+            throw badRequest("请填写有效的 HTTPS 音频文件链接（如腾讯云 COS 文件地址）");
         }
     }
 

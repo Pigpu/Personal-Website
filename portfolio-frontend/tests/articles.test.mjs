@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { articleChanged, articlePayload, emptyArticle, parseArticleDraft, plainExcerpt, sortedArticles } from '../src/utils/articles.ts'
+import { articleChanged, articlePayload, emptyArticle, extractAllImageUrls, extractFirstImageUrl, findOrphanUploadedUrls, isArticleBodyEmpty, parseArticleDraft, plainExcerpt, sortedArticles } from '../src/utils/articles.ts'
 
 const articles = [
   { id: 1, title: 'First', createdAt: '2026-01-01T10:00:00', likeCount: 3 },
@@ -80,4 +80,29 @@ test('articles without images publish with an empty cover and preserve their cat
   const payload = articlePayload({ title: 'No image', content: 'Just text', category: '其他' })
   assert.equal(payload.coverUrl, '')
   assert.equal(payload.summary, 'Just text')
+})
+
+test('rich HTML articles extract img cover, strip pre code blocks from summary, and detect empty Tiptap bodies', () => {
+  const html = '<h2>夜游德岛</h2><p>晚风很舒服。</p><pre><code>const x = 1;</code></pre><p><img src="https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/articles/2026/11/a.webp" alt="sky" /></p>'
+  const payload = articlePayload({ title: ' 德岛随笔 ', content: html, category: '生活' })
+  assert.equal(payload.title, '德岛随笔')
+  assert.equal(payload.coverUrl, 'https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/articles/2026/11/a.webp')
+  assert.equal(payload.summary, '夜游德岛 晚风很舒服。')
+  assert.equal(extractFirstImageUrl(html), payload.coverUrl)
+
+  assert.equal(isArticleBodyEmpty('<p></p>'), true)
+  assert.equal(isArticleBodyEmpty('<p><br></p>'), true)
+  assert.equal(isArticleBodyEmpty('<p><img src="https://example.test/only.webp"></p>'), false)
+  assert.equal(parseArticleDraft(JSON.stringify({ title: '', content: '<p></p>', category: '技术' })), null)
+})
+
+test('orphan uploaded image detection finds images deleted during editing or abandoned on exit', () => {
+  const uploaded = [
+    'https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/articles/2026/11/kept.webp',
+    'https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/articles/2026/11/deleted.webp',
+  ]
+  const html = '<p><img src="https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/articles/2026/11/kept.webp" style="width: 60%;" data-align="center"></p>'
+  assert.deepEqual(Array.from(extractAllImageUrls(html)), [uploaded[0]])
+  assert.deepEqual(findOrphanUploadedUrls(uploaded, html), [uploaded[1]])
+  assert.deepEqual(findOrphanUploadedUrls(uploaded, ''), uploaded)
 })

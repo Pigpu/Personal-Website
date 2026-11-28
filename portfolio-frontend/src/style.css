@@ -2,30 +2,80 @@
 
 @theme {
   --font-sans: "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", "Impact", sans-serif;
 }
 
 :root {
   font-family: var(--font-sans);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  --site-blue: #2857a5;
-  --site-ink: #ffffff;
-  --site-muted: #e0e9f8;
-  --site-line: rgb(255 255 255 / 28%);
-  --site-accent: #2857a5;
-  --site-focus: #ffffff;
+  /* Legacy/inner-page compatibility tokens */
+  --site-blue: #0a1b42;
+  --site-ink: #f4f9ff;
+  --site-muted: #c9def8;
+  --site-line: rgb(168 242 255 / 22%);
+  --site-accent: #184ec4;
+  --site-focus: #4de8ff;
+  /* P3R Composed Deep-Blue Design Tokens */
+  --p3-abyss: #050d22;
+  --p3-navy: #081739;
+  --p3-cobalt: #0e2863;
+  --p3-royal: #17419c;
+  --p3-cyan: #3de5ff;
+  --p3-ice: #b5f4ff;
+  --p3-sky: #5cc9ff;
+  --p3-paper: #f7fbff;
+  --p3-ink: #060a14;
+  --p3-vermilion: #f22613;
+  --p3-magenta: #ff1f8e;
+  --menu-navy: var(--p3-abyss);
+  --menu-ink: #0d1b36;
+  --menu-paper: var(--p3-paper);
+  --menu-blue: #1548c5;
+  --menu-ice: var(--p3-cyan);
+  /* Shell geometry: desktop uses floating top-right P3R calendar HUD + left command rail */
+  --site-topbar-height: 0px;
+  --site-hud-clearance: 40px;
+  --site-sidebar-width: clamp(232px, 18.5vw, 286px);
 }
-/* Reserve space only when a scrollbar is actually needed. */
-html { scrollbar-gutter: auto; background: var(--site-blue); scrollbar-color: #9bb8e5 #fff; scrollbar-width: thin; }
-body { margin: 0; min-width: 320px; overflow-x: hidden; }
+
+@media (max-width: 900px) {
+  :root {
+    --site-topbar-height: 126px;
+    --site-hud-clearance: 0px;
+    --site-sidebar-width: 0px;
+  }
+}
+
+/* Hide viewport scrollbar globally while preserving smooth wheel/touch/keyboard scrolling to prevent layout shift across routes. */
+html {
+  background: var(--p3-abyss);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+  overflow-x: clip;
+  background: var(--p3-abyss);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
 button, input, textarea, select { font: inherit; }
 button, summary, a { -webkit-tap-highlight-color: transparent; }
 button:not(:disabled), summary { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--site-focus); outline-offset: 5px; }
-::selection { background: #fff; color: #2857a5; }
-::-webkit-scrollbar { width: 9px; }
-::-webkit-scrollbar-track { background: #fff; }
-::-webkit-scrollbar-thumb { background: #9bb8e5; border: 2px solid #fff; border-radius: 8px; }
+:focus-visible { outline: 2px solid var(--site-focus); outline-offset: 4px; }
+::selection { background: var(--p3-cyan); color: var(--p3-ink); }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
