@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import axios from 'axios'
+import P3ScrollRail from './P3ScrollRail.vue'
 import { lifePhotoUi } from '../locales/lifePhotos'
 import { siteLanguage } from '../services/homepage'
 import {
@@ -441,6 +442,7 @@ onUnmounted(() => {
 
 <template>
   <section class="photo-wall" :aria-label="copy.tabMemories">
+    <P3ScrollRail />
     <!-- Filter & Count Toolbar -->
     <div v-if="!loading && !error" class="memory-toolbar">
       <div class="memory-tags" role="group" :aria-label="copy.tabMemories">

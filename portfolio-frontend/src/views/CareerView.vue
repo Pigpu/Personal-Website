@@ -608,7 +608,6 @@ h1 {
 
 .timeline-description {
   margin: 14px 0 0;
-  max-width: 880px;
   color: #e4f0ff;
   font-size: 0.94rem;
   line-height: 1.95;

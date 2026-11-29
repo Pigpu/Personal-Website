@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
+import P3ScrollRail from '../components/P3ScrollRail.vue'
 import { articleUi } from '../locales/articles'
 import { siteLanguage } from '../services/homepage'
 import { safeAvatarUrl } from '../services/userSession'
@@ -282,6 +283,7 @@ onUnmounted(() => {
 <template>
   <div class="life-scene">
     <FixedSiteBackground watermark="JOURNAL" />
+    <P3ScrollRail />
     <div class="life-page reading-page">
       <router-link to="/articles?tab=notes" class="reading-back">{{ t('article.backToList') }}</router-link>
 
