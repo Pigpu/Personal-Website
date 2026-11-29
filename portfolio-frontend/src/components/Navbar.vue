@@ -58,7 +58,8 @@ const navLinks: NavCommandItem[] = [
   { key: "nav.career", path: "/career", code: "CAREER", enSub: "HISTORY", x: "18px", tilt: "-2.2deg", tone: "#e3f9ff" },
   { key: "nav.articles", path: "/articles", code: "LIFE", enSub: "JOURNAL", x: "0px", tilt: "-5deg", tone: "#53d2ff" },
   { key: "nav.projects", path: "/projects", code: "WORKS", enSub: "GALLERY", x: "15px", tilt: "-2deg", tone: "#c2f4ff" },
-  { key: "nav.about", path: "/about", code: "ABOUT", enSub: "PROFILE", x: "6px", tilt: "-4deg", tone: "#72deff" },
+  { key: "nav.guestbook", path: "/guestbook", code: "BOARD", enSub: "GUESTBOOK", x: "2px", tilt: "-4.4deg", tone: "#8ae8ff" },
+  { key: "nav.about", path: "/about", code: "ABOUT", enSub: "PROFILE", x: "14px", tilt: "-2.8deg", tone: "#72deff" },
 ];
 
 const navSubLabel = (link: NavCommandItem) =>
@@ -357,14 +358,6 @@ onUnmounted(() => {
               <button type="button" @click="changeLang('ja')" :aria-pressed="locale === 'ja'">日本語<span v-if="locale === 'ja'" aria-hidden="true">✓</span></button>
             </div>
           </details>
-
-          <router-link v-if="!username" to="/login" class="nav-login">
-            <span>{{ t('nav.login') }}</span><span aria-hidden="true">↗</span>
-          </router-link>
-          <button v-else type="button" class="nav-account" @click="showLogoutModal = true">
-            <span class="account-dot" aria-hidden="true"></span>
-            <span class="nav-account-name">{{ username }}</span>
-          </button>
         </div>
       </div>
 

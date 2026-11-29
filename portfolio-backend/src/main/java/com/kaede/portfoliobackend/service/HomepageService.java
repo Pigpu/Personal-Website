@@ -176,7 +176,7 @@ public class HomepageService {
         listening.saveCurrent(artist, title, url, input.enabled());
         HomepageListening saved = getListening();
         if (cosStorage != null && previousUrl != null && !previousUrl.isBlank() && !previousUrl.equals(url)) {
-            cosStorage.deleteManagedUrlQuietly(previousUrl, "listening/");
+            cosStorage.deleteManagedUrlAfterCommit(previousUrl, "listening/");
         }
         return saved;
     }

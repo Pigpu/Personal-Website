@@ -172,9 +172,9 @@ public class LifePhotoService {
         String fullKey = entity.getCosKey();
         String thumbKey = entity.getThumbCosKey();
         repository.delete(entity);
-        cosStorage.deleteObjectQuietly(fullKey);
+        cosStorage.deleteObjectAfterCommit(fullKey);
         if (thumbKey != null && !thumbKey.isBlank() && !thumbKey.equals(fullKey)) {
-            cosStorage.deleteObjectQuietly(thumbKey);
+            cosStorage.deleteObjectAfterCommit(thumbKey);
         }
     }
 

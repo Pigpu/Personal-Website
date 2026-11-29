@@ -22,6 +22,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
@@ -112,8 +114,30 @@ class LifePhotoUnitTests {
         when(repo.findById(7L)).thenReturn(Optional.of(saved));
         service.deletePhoto(7L);
         verify(repo).delete(saved);
-        verify(cos).deleteObjectQuietly("photos/full/2026/11/a.webp");
-        verify(cos).deleteObjectQuietly("photos/thumb/2026/11/a.webp");
+        verify(cos).deleteObjectAfterCommit("photos/full/2026/11/a.webp");
+        verify(cos).deleteObjectAfterCommit("photos/thumb/2026/11/a.webp");
+    }
+
+    @Test
+    void deleteManagedUrlAfterCommitWaitsForCommitAndSkipsOnRollback() {
+        CosStorageService cos = spy(new CosStorageService("id", "key", "kaede-audio-1406202479", "ap-guangzhou", "", "photos"));
+        doNothing().when(cos).deleteManagedUrlQuietly(any(), any());
+        String songUrl = "https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/listening/2026/11/song.mp3";
+
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            cos.deleteManagedUrlAfterCommit(songUrl, "listening/");
+            // Must NOT delete before commit (e.g. if transaction rolls back)
+            verify(cos, never()).deleteManagedUrlQuietly(any(), any());
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(cos, times(1)).deleteManagedUrlQuietly(songUrl, "listening/");
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

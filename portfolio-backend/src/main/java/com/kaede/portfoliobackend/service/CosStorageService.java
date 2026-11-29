@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -187,6 +189,37 @@ public class CosStorageService {
         String key = extractManagedKey(url, allowedPrefixes);
         if (key != null) {
             deleteObjectQuietly(key, allowedPrefixes);
+        }
+    }
+
+    /**
+     * Defers COS object deletion until the surrounding Spring DB transaction commits,
+     * so rolled-back transactions (or @Transactional tests) never delete real COS files.
+     * Executes immediately if no transaction is active.
+     */
+    public void deleteObjectAfterCommit(String key) {
+        deleteObjectAfterCommit(key, photoPrefix + "/");
+    }
+
+    public void deleteObjectAfterCommit(String key, String... allowedPrefixes) {
+        runAfterCommit(() -> deleteObjectQuietly(key, allowedPrefixes));
+    }
+
+    public void deleteManagedUrlAfterCommit(String url, String... allowedPrefixes) {
+        runAfterCommit(() -> deleteManagedUrlQuietly(url, allowedPrefixes));
+    }
+
+    private static void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
         }
     }
 

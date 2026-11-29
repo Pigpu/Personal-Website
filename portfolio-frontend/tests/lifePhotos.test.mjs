@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractPhotoTags, filterPhotosByTag, formatPhotoCalendar, safePhotoUrl } from '../src/utils/lifePhotos.ts'
+import { extractPhotoTags, filterPhotosByTag, formatPhotoCalendar, packPhotosIntoColumns, photoCollagePose, safePhotoUrl } from '../src/utils/lifePhotos.ts'
 
 test('safePhotoUrl accepts HTTPS COS/CDN and /uploads paths and rejects unsafe values', () => {
   assert.equal(
@@ -52,4 +52,25 @@ test('formatPhotoCalendar renders M/D and year from takenDate or createdAt fallb
     year: '',
     fullDate: '',
   })
+})
+
+test('packPhotosIntoColumns fills all columns left-to-right even when the first photo is tall', () => {
+  const photos = [
+    { id: 1, imageUrl: 'https://a.test/1.webp', thumbUrl: 'https://a.test/1.webp', caption: 'tall', location: '', tag: '日常', takenDate: '2026-09-21', pinned: false, width: 600, height: 2200, createdAt: '2026-09-21T10:00:00' },
+    { id: 2, imageUrl: 'https://a.test/2.webp', thumbUrl: 'https://a.test/2.webp', caption: 'wide', location: '', tag: '日常', takenDate: '2026-08-02', pinned: false, width: 1600, height: 900, createdAt: '2026-08-02T10:00:00' },
+    { id: 3, imageUrl: 'https://a.test/3.webp', thumbUrl: 'https://a.test/3.webp', caption: 'wide2', location: '', tag: '日常', takenDate: '2026-06-12', pinned: false, width: 1600, height: 1000, createdAt: '2026-06-12T10:00:00' },
+    { id: 4, imageUrl: 'https://a.test/4.webp', thumbUrl: 'https://a.test/4.webp', caption: 'sq', location: '', tag: '日常', takenDate: '2026-06-10', pinned: false, width: 1000, height: 1000, createdAt: '2026-06-10T10:00:00' },
+    { id: 5, imageUrl: 'https://a.test/5.webp', thumbUrl: 'https://a.test/5.webp', caption: 'fifth', location: '', tag: '风景', takenDate: '2026-09-20', pinned: false, width: 1600, height: 1200, createdAt: '2026-09-20T10:00:00' },
+  ]
+  const cols = packPhotosIntoColumns(photos, 4)
+  assert.equal(cols.length, 4)
+  assert.equal(cols.every(c => c.length >= 1), true)
+  assert.deepEqual(cols.map(c => c[0].photo.id), [1, 2, 3, 4])
+  // Fifth photo should go into col 1 (shortest: 1600x900)
+  assert.equal(cols[1].length, 2)
+  assert.equal(cols[1][1].photo.id, 5)
+
+  const pose = photoCollagePose(1, 0)
+  assert.match(pose.tilt, /deg$/)
+  assert.match(pose.shiftX, /px$/)
 })

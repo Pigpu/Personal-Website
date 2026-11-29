@@ -108,6 +108,8 @@ public class AuthController {
                 response.put("token", token);
                 response.put("username", user.getUsername());
                 response.put("role", user.getRole());
+                response.put("avatarUrl", user.getAvatarUrl() == null ? "" : user.getAvatarUrl());
+                response.put("createdAt", user.getCreatedAt());
 
                 return ResponseEntity.ok(response);
             }

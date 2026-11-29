@@ -28,6 +28,7 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             
             u.username as "username",
             u.role as "role",
+            u.avatar_url as "avatarUrl",
             
             pu.username as "parentUsername"
         FROM comments c

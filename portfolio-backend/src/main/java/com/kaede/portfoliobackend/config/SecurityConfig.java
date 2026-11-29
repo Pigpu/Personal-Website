@@ -56,6 +56,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/about/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/life-photos").permitAll()
                         .requestMatchers("/api/life-photos/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/guestbook").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/guestbook/check-in").permitAll()
+                        .requestMatchers("/api/guestbook/messages", "/api/guestbook/messages/**").authenticated()
+                        .requestMatchers("/api/user/**").authenticated()
 
                         // 【公开路径】 - 任何人都能看文章、生涯列表、图片
                         .requestMatchers(HttpMethod.GET, "/api/download").permitAll() //允许所有人调用下载接口

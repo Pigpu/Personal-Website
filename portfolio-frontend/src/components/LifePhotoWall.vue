@@ -18,6 +18,8 @@ import {
   extractPhotoTags,
   filterPhotosByTag,
   formatPhotoCalendar,
+  packPhotosIntoColumns,
+  photoCollagePose,
   safePhotoUrl,
   todayIsoDate,
 } from '../utils/lifePhotos'
@@ -46,6 +48,22 @@ const failedIds = ref(new Set<number>())
 
 const tagStats = computed(() => extractPhotoTags(photos.value))
 const visiblePhotos = computed(() => filterPhotosByTag(photos.value, activeTag.value))
+
+/* Responsive shortest-column masonry (fills left-to-right across all columns) */
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1440)
+const columnCount = computed(() => {
+  const w = viewportWidth.value
+  if (w >= 1220) return 4
+  if (w >= 860) return 3
+  if (w >= 540) return 2
+  return 1
+})
+const packedColumns = computed(() => packPhotosIntoColumns(visiblePhotos.value, columnCount.value))
+const columnOffsets = ['0px', '22px', '8px', '30px']
+
+function onWindowResize() {
+  viewportWidth.value = window.innerWidth
+}
 
 /* Lightbox state */
 const activePhotoId = ref<number | null>(null)
@@ -412,9 +430,11 @@ defineExpose({ openUpload })
 onMounted(() => {
   void fetchPhotos()
   window.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('resize', onWindowResize, { passive: true })
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('resize', onWindowResize)
   clearQueue()
 })
 </script>
@@ -458,67 +478,82 @@ onUnmounted(() => {
     <p v-else-if="!photos.length" class="life-state">{{ copy.empty }}</p>
     <p v-else-if="!visiblePhotos.length" class="life-state">{{ copy.emptyTag }}</p>
 
-    <!-- P3R Masonry Memory Archive Grid -->
-    <div v-else class="memory-masonry">
-      <article
-        v-for="(photo, index) in visiblePhotos"
-        :key="photo.id"
-        class="memory-card"
-        :class="{ 'memory-card--pinned': photo.pinned }"
-        :style="{ '--stagger': `${Math.min(index, 10) * 35}ms` }"
+    <!-- P3R Scrapbook Staggered Collage Masonry (Shortest-Column Left-to-Right Fill) -->
+    <div v-else class="memory-masonry" :style="{ '--cols': columnCount }">
+      <div
+        v-for="(col, colIndex) in packedColumns"
+        :key="colIndex"
+        class="memory-col"
+        :style="{ '--col-offset': columnCount > 1 ? (columnOffsets[colIndex % columnOffsets.length] || '0px') : '0px' }"
       >
-        <div class="memory-ledge" aria-hidden="true">
-          <span class="memory-ledge-arrow">↗</span>
-        </div>
-
-        <button
-          type="button"
-          class="memory-frame"
-          :aria-label="photo.caption || formatPhotoCalendar(photo.takenDate, photo.createdAt).fullDate || copy.tabMemories"
-          @click="openLightbox(photo)"
+        <article
+          v-for="{ photo, orderIndex } in col"
+          :key="photo.id"
+          class="memory-card"
+          :class="{ 'memory-card--pinned': photo.pinned }"
+          :style="{
+            '--stagger': `${Math.min(orderIndex, 10) * 35}ms`,
+            '--card-tilt': photoCollagePose(photo.id, orderIndex).tilt,
+            '--card-shift': photoCollagePose(photo.id, orderIndex).shiftX,
+            '--tape-tilt': photoCollagePose(photo.id, orderIndex).tapeTilt,
+          }"
         >
-          <!-- Optical Viewfinder Corners -->
-          <span class="memory-corner memory-corner--tl" aria-hidden="true"></span>
-          <span class="memory-corner memory-corner--br" aria-hidden="true"></span>
+          <!-- P3R Translucent Cyan Scrapbook Tape -->
+          <span class="memory-tape" aria-hidden="true"></span>
 
-          <!-- Mini P3R Calendar Date Plaque -->
-          <div class="memory-date-plaque" aria-hidden="true">
-            <span class="memory-date-md">{{ formatPhotoCalendar(photo.takenDate, photo.createdAt).monthDay }}</span>
-            <span v-if="photo.pinned" class="memory-pin-flag">{{ copy.pinned }}</span>
+          <div class="memory-ledge" aria-hidden="true">
+            <span class="memory-ledge-arrow">↗</span>
           </div>
 
-          <div class="memory-image-box">
-            <img
-              v-if="!failedIds.has(photo.id)"
-              :src="safePhotoUrl(photo.thumbUrl) || safePhotoUrl(photo.imageUrl) || undefined"
-              :alt="photo.caption || copy.tabMemories"
-              :width="photo.width || undefined"
-              :height="photo.height || undefined"
-              loading="lazy"
-              decoding="async"
-              @error="failedIds.add(photo.id)"
-            />
-            <div v-else class="memory-fallback">NO SIGNAL</div>
-          </div>
+          <button
+            type="button"
+            class="memory-frame"
+            :aria-label="photo.caption || formatPhotoCalendar(photo.takenDate, photo.createdAt).fullDate || copy.tabMemories"
+            @click="openLightbox(photo)"
+          >
+            <!-- Optical Viewfinder Corners -->
+            <span class="memory-corner memory-corner--tl" aria-hidden="true"></span>
+            <span class="memory-corner memory-corner--br" aria-hidden="true"></span>
 
-          <div v-if="photo.caption || photo.location || photo.tag" class="memory-caption-bar">
-            <p v-if="photo.caption" class="memory-caption">{{ photo.caption }}</p>
-            <div v-if="photo.location || photo.tag" class="memory-meta-row">
-              <span v-if="photo.tag" class="memory-chip memory-chip--tag">{{ photo.tag }}</span>
-              <span v-if="photo.location" class="memory-chip memory-chip--loc">{{ photo.location }}</span>
+            <!-- Mini P3R Calendar Date Plaque -->
+            <div class="memory-date-plaque" aria-hidden="true">
+              <span class="memory-date-md">{{ formatPhotoCalendar(photo.takenDate, photo.createdAt).monthDay }}</span>
+              <span v-if="photo.pinned" class="memory-pin-flag">{{ copy.pinned }}</span>
             </div>
-          </div>
-        </button>
 
-        <!-- Admin Hover Chips -->
-        <div v-if="isAdmin" class="memory-admin-chips">
-          <button type="button" class="memory-admin-btn" @click="togglePin(photo)">
-            {{ photo.pinned ? copy.unpin : copy.pin }}
+            <div class="memory-image-box">
+              <img
+                v-if="!failedIds.has(photo.id)"
+                :src="safePhotoUrl(photo.thumbUrl) || safePhotoUrl(photo.imageUrl) || undefined"
+                :alt="photo.caption || copy.tabMemories"
+                :width="photo.width || undefined"
+                :height="photo.height || undefined"
+                loading="lazy"
+                decoding="async"
+                @error="failedIds.add(photo.id)"
+              />
+              <div v-else class="memory-fallback">NO SIGNAL</div>
+            </div>
+
+            <div v-if="photo.caption || photo.location || photo.tag" class="memory-caption-bar">
+              <p v-if="photo.caption" class="memory-caption">{{ photo.caption }}</p>
+              <div v-if="photo.location || photo.tag" class="memory-meta-row">
+                <span v-if="photo.tag" class="memory-chip memory-chip--tag">{{ photo.tag }}</span>
+                <span v-if="photo.location" class="memory-chip memory-chip--loc">{{ photo.location }}</span>
+              </div>
+            </div>
           </button>
-          <button type="button" class="memory-admin-btn" @click="openEdit(photo)">{{ copy.edit }}</button>
-          <button type="button" class="memory-admin-btn memory-admin-btn--danger" @click="askDelete(photo)">{{ copy.remove }}</button>
-        </div>
-      </article>
+
+          <!-- Admin Hover Chips -->
+          <div v-if="isAdmin" class="memory-admin-chips">
+            <button type="button" class="memory-admin-btn" @click="togglePin(photo)">
+              {{ photo.pinned ? copy.unpin : copy.pin }}
+            </button>
+            <button type="button" class="memory-admin-btn" @click="openEdit(photo)">{{ copy.edit }}</button>
+            <button type="button" class="memory-admin-btn memory-admin-btn--danger" @click="askDelete(photo)">{{ copy.remove }}</button>
+          </div>
+        </article>
+      </div>
     </div>
 
     <!-- P3R Fullscreen Split-Screen "MEMORY ARCHIVE" Lightbox -->
@@ -919,26 +954,80 @@ onUnmounted(() => {
 }
 
 /* =====================================================================
-   P3R MASONRY MEMORY SNAPSHOT GRID
+   P3R SCRAPBOOK COLLAGE MASONRY (ORGANIC STAGGER + MICRO-TILT)
    ===================================================================== */
 .memory-masonry {
-  column-count: 4;
-  column-gap: 20px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
   margin-top: 26px;
+  padding: 6px 4px 28px;
+}
+
+.memory-col {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding-top: var(--col-offset, 0px);
+  min-width: 0;
 }
 
 .memory-card {
   position: relative;
-  display: inline-block;
   width: 100%;
-  margin: 0 0 22px;
-  break-inside: avoid;
-  animation: p3-memory-in .36s cubic-bezier(.16, 1, .3, 1) var(--stagger, 0ms) both;
+  margin: 0;
+  z-index: 1;
+  transform: translateX(var(--card-shift, 0px)) rotate(var(--card-tilt, 0deg));
+  transition: transform .24s cubic-bezier(.16, 1.32, .3, 1), z-index 0s linear;
+  animation: p3-memory-in .4s cubic-bezier(.16, 1, .3, 1) var(--stagger, 0ms) both;
+}
+
+.memory-card:hover,
+.memory-card:focus-within {
+  z-index: 12;
+  transform: translateX(0) rotate(0deg) scale(1.03) translateY(-4px);
 }
 
 @keyframes p3-memory-in {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(18px) rotate(var(--card-tilt, 0deg));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(var(--card-shift, 0px)) rotate(var(--card-tilt, 0deg));
+  }
+}
+
+/* Flat P3R solid graphic tab */
+.memory-tape {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  z-index: 6;
+  width: 52px;
+  height: 11px;
+  transform: translateX(-50%) rotate(var(--tape-tilt, -4deg));
+  background: var(--p3-cyan);
+  pointer-events: none;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  transition: background-color .16s ease, transform .2s ease;
+}
+
+.memory-card--pinned .memory-tape {
+  background: var(--p3-vermilion);
+}
+
+.memory-card:hover .memory-tape,
+.memory-card:focus-within .memory-tape {
+  background: var(--p3-paper);
+  transform: translateX(-50%) rotate(0deg) translateY(-2px);
+}
+
+.memory-card--pinned:hover .memory-tape,
+.memory-card--pinned:focus-within .memory-tape {
+  background: var(--p3-vermilion);
 }
 
 /* Under-plate ledge revealed on hover (black + vermilion arrow, matching Works) */
@@ -951,7 +1040,7 @@ onUnmounted(() => {
   justify-content: flex-end;
   padding: 6px 10px;
   background: #040814;
-  border: 1px solid rgb(92 201 255 / 22%);
+  border: 1px solid rgb(92 201 255 / 26%);
   pointer-events: none;
   transition: border-color .16s ease;
 }
@@ -967,7 +1056,7 @@ onUnmounted(() => {
 
 .memory-card:hover .memory-ledge,
 .memory-card:focus-within .memory-ledge {
-  border-color: rgb(242 38 19 / 64%);
+  border-color: rgb(242 38 19 / 68%);
 }
 
 .memory-card:hover .memory-ledge-arrow,
@@ -981,26 +1070,27 @@ onUnmounted(() => {
   z-index: 1;
   display: block;
   width: 100%;
-  padding: 0;
-  border: 1px solid rgb(92 201 255 / 28%);
-  background: #061230;
+  padding: 7px 7px 0;
+  border: 1px solid rgb(92 201 255 / 34%);
+  background: linear-gradient(160deg, #0a1d4a 0%, #05102b 100%);
   color: var(--p3-paper);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  box-shadow: 0 14px 34px rgb(2 8 24 / 46%);
-  transition: transform .18s cubic-bezier(.16, 1.28, .3, 1), border-color .16s ease;
+  box-shadow: 0 16px 36px rgb(2 8 24 / 52%);
+  transition: transform .18s cubic-bezier(.16, 1.28, .3, 1), border-color .16s ease, box-shadow .18s ease;
 }
 
 .memory-card--pinned .memory-frame {
-  border-color: rgb(61 229 255 / 58%);
+  border-color: rgb(61 229 255 / 62%);
 }
 
 .memory-card:hover .memory-frame,
 .memory-card:focus-within .memory-frame {
-  transform: translate(-6px, -6px);
+  transform: translate(-5px, -5px);
   border-color: var(--p3-cyan);
+  box-shadow: 0 22px 46px rgb(2 8 24 / 66%);
 }
 
 /* Optical viewfinder corner brackets */
@@ -1094,7 +1184,9 @@ onUnmounted(() => {
   display: block;
   width: 100%;
   height: auto;
+  max-height: 420px;
   object-fit: cover;
+  object-position: center top;
   filter: saturate(0.95) brightness(0.96);
   transition: transform .35s cubic-bezier(.16, 1, .3, 1), filter .22s ease;
 }
@@ -1760,16 +1852,7 @@ onUnmounted(() => {
 /* =====================================================================
    RESPONSIVE
    ===================================================================== */
-@media (max-width: 1280px) {
-  .memory-masonry {
-    column-count: 3;
-  }
-}
-
 @media (max-width: 1020px) {
-  .memory-masonry {
-    column-count: 2;
-  }
   .lightbox-shell {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(0, 1fr) auto;
@@ -1787,8 +1870,11 @@ onUnmounted(() => {
 }
 
 @media (max-width: 640px) {
-  .memory-masonry {
-    column-count: 1;
+  .memory-col {
+    padding-top: 0;
+  }
+  .memory-card {
+    transform: none;
   }
   .queue-item {
     grid-template-columns: 1fr;

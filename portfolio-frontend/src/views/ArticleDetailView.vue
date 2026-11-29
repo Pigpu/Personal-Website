@@ -6,11 +6,12 @@ import axios from 'axios'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
 import { articleUi } from '../locales/articles'
 import { siteLanguage } from '../services/homepage'
+import { safeAvatarUrl } from '../services/userSession'
 import { renderArticleForReader } from '../utils/articleContent'
 import type { Article } from '../utils/articles'
 import '../styles/life.css'
 
-interface ArticleComment { id: number; username: string; role?: string; content: string; createdAt: string; parentId?: number | null }
+interface ArticleComment { id: number; username: string; role?: string; avatarUrl?: string | null; content: string; createdAt: string; parentId?: number | null }
 interface CommentNode extends ArticleComment { children: CommentNode[] }
 interface LikeRecord { id: number; username: string; createdAt: string }
 type ReaderTheme = 'dark' | 'light'
@@ -448,7 +449,10 @@ onUnmounted(() => {
           <div v-else class="comment-list">
             <article v-for="comment in commentTree" :key="comment.id" class="comment-thread">
               <div class="comment-author-row">
-                <div class="comment-avatar" aria-hidden="true">{{ (comment.username || '?').charAt(0).toUpperCase() }}</div>
+                <div class="comment-avatar" aria-hidden="true">
+                  <img v-if="safeAvatarUrl(comment.avatarUrl)" :src="safeAvatarUrl(comment.avatarUrl)" alt="" />
+                  <span v-else>{{ (comment.username || '?').charAt(0).toUpperCase() }}</span>
+                </div>
                 <div class="comment-author">
                   <strong>{{ comment.username || t('article.anonymous') }}</strong>
                   <span v-if="comment.role === 'ROLE_ADMIN'" class="comment-staff">{{ t('article.staff') }}</span>
@@ -464,8 +468,13 @@ onUnmounted(() => {
               <div v-if="comment.children.length" class="comment-replies">
                 <article v-for="child in comment.children" :key="child.id" class="comment-child">
                   <div class="comment-author-row">
+                    <div class="comment-avatar comment-avatar--sm" aria-hidden="true">
+                      <img v-if="safeAvatarUrl(child.avatarUrl)" :src="safeAvatarUrl(child.avatarUrl)" alt="" />
+                      <span v-else>{{ (child.username || '?').charAt(0).toUpperCase() }}</span>
+                    </div>
                     <div class="comment-author">
                       <strong>{{ child.username || t('article.anonymous') }}</strong>
+                      <span v-if="child.role === 'ROLE_ADMIN'" class="comment-staff">{{ t('article.staff') }}</span>
                       <span class="comment-reply-target">{{ t('article.repliedTo') }} @{{ comment.username || t('article.anonymous') }}</span>
                     </div>
                     <div class="comment-actions">
@@ -1348,7 +1357,22 @@ onUnmounted(() => {
   font-size: 1rem;
   font-weight: 900;
   font-style: italic;
+  overflow: hidden;
+  flex-shrink: 0;
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+.comment-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.comment-avatar--sm {
+  width: 28px;
+  height: 28px;
+  font-size: 0.85rem;
 }
 
 .comment-author {

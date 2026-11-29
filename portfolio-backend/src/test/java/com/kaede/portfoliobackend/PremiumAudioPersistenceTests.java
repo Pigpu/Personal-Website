@@ -12,7 +12,12 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.format_sql=false"})
+@SpringBootTest(properties = {
+        "spring.jpa.show-sql=false",
+        "spring.jpa.properties.hibernate.format_sql=false",
+        "cos.secret-id=",
+        "cos.secret-key="
+})
 @Transactional
 class PremiumAudioPersistenceTests {
     @Autowired PremiumAudioController controller;

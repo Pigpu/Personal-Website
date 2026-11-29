@@ -8,6 +8,7 @@ const messages = {
       career: '生涯',     // 对应原来的“生涯”
       articles: '生活',   // 对应原来的“生活”
       projects: '作品',   // 对应原来的“作品”
+      guestbook: '留言板',
       about: '关于',
       paper: '论文',
       login: '登录',       // 替换原本的“LOGIN”
@@ -147,6 +148,7 @@ const messages = {
       career: 'Career',
       articles: 'Life',
       projects: 'Artwork',
+      guestbook: 'Guestbook',
       about: 'About',
       paper: 'Essay',
       login: 'LOGIN',
@@ -286,6 +288,7 @@ const messages = {
       career: 'キャリア',
       articles: 'ライフ',
       projects: '作品',
+      guestbook: '掲示板',
       about: 'アバウト',
       login: 'ログイン',
       paper: '論文',

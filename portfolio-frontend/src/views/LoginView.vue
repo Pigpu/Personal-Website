@@ -4,6 +4,7 @@ import axios from 'axios'
 import { useI18n } from 'vue-i18n'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
 import { authUi } from '../locales/auth'
+import { applyUserProfile } from '../services/userSession'
 import '../styles/life.css'
 
 const { t, locale } = useI18n()
@@ -76,10 +77,11 @@ const handleSubmit = async () => {
     if (disposed) return
     completing.value = true
     if (login) {
-      const { token, username, role } = response.data
+      const { token, username, role, avatarUrl, createdAt } = response.data
       localStorage.setItem('token', token)
       localStorage.setItem('username', username)
       localStorage.setItem('user_role', role)
+      applyUserProfile({ username, role, avatarUrl: avatarUrl || '', createdAt: createdAt || null })
       notice.value = 'login'
       transitionTimer = setTimeout(() => { window.location.href = '/' }, 1500)
     } else {
@@ -220,6 +222,8 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
               </div>
+
+              <p v-if="!isLogin" class="auth-register-note">{{ copy.registerNote }}</p>
 
               <button type="submit" class="auth-submit" :disabled="busy || (!isLogin && captchaLoading)">
                 <span>{{ busy ? copy.submitting : isLogin ? t('login.btnLogin') : t('login.btnRegister') }}</span>
@@ -647,6 +651,16 @@ onBeforeUnmount(() => {
 
 .auth-dialog .life-dialog-close {
   margin: -6px -8px 0 0;
+}
+
+.auth-register-note {
+  margin: -4px 0 4px;
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  line-height: 1.65;
+  color: #355078;
+  background: #eaf3ff;
+  border-inline-start: 3px solid #1348bd;
 }
 
 .auth-progress {

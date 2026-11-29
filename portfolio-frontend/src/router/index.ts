@@ -39,6 +39,11 @@ const routes = [
     component: AboutView
   },
   {
+    path: '/guestbook',
+    name: 'guestbook',
+    component: () => import('../views/GuestbookView.vue')
+  },
+  {
     path: '/article/:id',
     name: 'article-detail',
     component: ArticleDetailView
@@ -47,6 +52,11 @@ const routes = [
     path: '/login',
     name: 'login',
     component: LoginView
+  },
+  {
+    path: '/profile',
+    name: 'profile',
+    component: () => import('../views/UserProfileView.vue')
   },
   {
     path: '/projects',

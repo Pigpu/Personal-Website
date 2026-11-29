@@ -1,5 +1,6 @@
 package com.kaede.portfoliobackend;
 
+import com.kaede.portfoliobackend.service.CosStorageService;
 import com.kaede.portfoliobackend.service.HomepageService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
@@ -11,12 +12,22 @@ import java.util.Map;
 import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
 
-// Uses the configured local PostgreSQL; every test rolls back its changes.
-@SpringBootTest(properties = {"spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.format_sql=false"})
+// Uses the configured local PostgreSQL; every test rolls back its changes and disables live COS credentials.
+@SpringBootTest(properties = {
+        "spring.jpa.show-sql=false",
+        "spring.jpa.properties.hibernate.format_sql=false",
+        "cos.secret-id=",
+        "cos.secret-key="
+})
 @Transactional
 class HomepagePersistenceTests {
     @Autowired HomepageService service;
+    @Autowired CosStorageService cosStorage;
     @Autowired EntityManager entityManager;
+
+    @Test void liveCosIsDisabledInPersistenceTests() {
+        assertFalse(cosStorage.isConfigured());
+    }
 
     @Test void countdownIsSharedAndRepeatedUpdatesKeepOnlyTheCurrentRow() {
         for (int i = 0; i < 20; i++) {

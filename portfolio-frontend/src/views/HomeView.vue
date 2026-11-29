@@ -4,7 +4,9 @@ import { useI18n } from "vue-i18n";
 import HomeContentEditor from "../components/HomeContentEditor.vue";
 import HomeWelcome from "../components/HomeWelcome.vue";
 import { homeUi } from "../locales/homepage";
+import { profileUi } from "../locales/profile";
 import { getHomeContent, getRandomQuote, siteLanguage, songLink } from "../services/homepage";
+import { refreshUserSession, userSession } from "../services/userSession";
 import {
   listeningPlayerState,
   seekListening,
@@ -17,7 +19,10 @@ import type { EditorSection, HomeContent, Quote } from "../services/homepage";
 
 const { t, locale } = useI18n();
 const copy = computed(() => homeUi[siteLanguage(locale.value)]);
-const isAdmin = computed(() => localStorage.getItem("user_role") === "ROLE_ADMIN");
+const profileCopy = computed(() => profileUi[siteLanguage(locale.value)]);
+const isAdmin = computed(() => userSession.role === "ROLE_ADMIN" || localStorage.getItem("user_role") === "ROLE_ADMIN");
+const isSignedIn = computed(() => Boolean(localStorage.getItem("token") && userSession.username));
+const playerInitial = computed(() => (userSession.username || "?").charAt(0).toUpperCase());
 const editor = ref<InstanceType<typeof HomeContentEditor> | null>(null);
 const content = ref<HomeContent>({ translations: {}, listening: null });
 const quote = ref<Quote | null>(null);
@@ -96,7 +101,10 @@ async function onContentUpdated(section: EditorSection) {
 }
 
 watch(locale, () => { void loadQuote(); }, { immediate: true });
-onMounted(loadContent);
+onMounted(() => {
+  void loadContent();
+  void refreshUserSession();
+});
 </script>
 
 <template>
@@ -121,6 +129,33 @@ onMounted(loadContent);
       <div class="home-diagonal-plane"></div>
       <div class="home-watermark">SHIMIZU KAEDE</div>
     </div>
+
+    <!-- Floating Top-Left P3R Player HUD Badge (mirrors top-right calendar HUD, zero layout push) -->
+    <router-link
+      :to="isSignedIn ? '/profile' : '/login'"
+      class="home-player-hud"
+      :class="{ 'is-guest': !isSignedIn, 'is-admin': isSignedIn && isAdmin }"
+      :aria-label="isSignedIn ? `${userSession.username} · ${profileCopy.title}` : profileCopy.hudLogin"
+    >
+      <span class="player-hud-avatar" aria-hidden="true">
+        <img v-if="isSignedIn && userSession.avatarUrl" :src="userSession.avatarUrl" alt="" />
+        <span v-else-if="isSignedIn" class="player-hud-initial">{{ playerInitial }}</span>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8.5" r="3.6" />
+          <path d="M5.5 20v-1.2a6.5 6.5 0 0 1 13 0V20" />
+        </svg>
+      </span>
+      <span class="player-hud-plate">
+        <span class="player-hud-meta">
+          <span class="player-hud-dot" aria-hidden="true"></span>
+          <span>{{ isSignedIn ? (isAdmin ? `${profileCopy.hudAdmin} // ONLINE` : `${profileCopy.hudMember} // ONLINE`) : `${profileCopy.hudGuest} // ACCESS` }}</span>
+        </span>
+        <span class="player-hud-main">
+          <strong class="player-hud-name">{{ isSignedIn ? userSession.username : profileCopy.hudLogin }}</strong>
+          <span class="player-hud-cue" aria-hidden="true">{{ isSignedIn ? `${profileCopy.hudStatus} ›` : '↗' }}</span>
+        </span>
+      </span>
+    </router-link>
 
     <div class="home-page">
       <section class="home-hero" aria-labelledby="home-title">
@@ -464,6 +499,189 @@ onMounted(loadContent);
 }
 
 /* =====================================================================
+   FLOATING TOP-LEFT P3R PLAYER HUD BADGE (ZERO LAYOUT PUSH)
+   ===================================================================== */
+.home-player-hud {
+  position: absolute;
+  top: 28px;
+  left: clamp(18px, 2.2vw, 34px);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: var(--p3-paper);
+  filter: drop-shadow(0 12px 28px rgb(2 8 24 / 56%));
+  transition: transform .18s cubic-bezier(.16, 1.25, .3, 1);
+}
+
+.home-player-hud:hover {
+  transform: translateX(5px);
+}
+
+.player-hud-avatar {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(-45deg, rgb(61 229 255 / 11%) 0 6px, transparent 6px 13px),
+    linear-gradient(145deg, #1242ad 0%, #071946 100%);
+  border: 2.5px solid var(--p3-cyan);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  box-shadow: 0 0 18px rgb(61 229 255 / 34%);
+}
+
+.home-player-hud.is-admin .player-hud-avatar {
+  border-color: #7bf0ff;
+}
+
+.player-hud-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-hud-initial {
+  font-family: var(--font-display);
+  font-size: 2.05rem;
+  font-weight: 900;
+  font-style: italic;
+  color: var(--p3-paper);
+  line-height: 1;
+}
+
+.player-hud-avatar svg {
+  width: 28px;
+  height: 28px;
+  color: var(--p3-cyan);
+}
+
+.player-hud-plate {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  min-width: 242px;
+  max-width: 318px;
+  min-height: 60px;
+  margin-left: -12px;
+  padding: 9px 22px 9px 26px;
+  background: linear-gradient(108deg, rgb(6 19 52 / 92%) 0%, rgb(10 30 78 / 86%) 100%);
+  border: 1px solid rgb(92 201 255 / 42%);
+  border-left: 0;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  transition: background .16s ease, border-color .16s ease;
+}
+
+.home-player-hud:hover .player-hud-plate {
+  background: linear-gradient(108deg, #f7fbff 0%, #dff4ff 100%);
+  border-color: var(--p3-cyan);
+}
+
+.player-hud-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--p3-cyan);
+  line-height: 1;
+}
+
+.home-player-hud:hover .player-hud-meta {
+  color: #1045b5;
+}
+
+.player-hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--p3-cyan);
+  box-shadow: 0 0 8px var(--p3-cyan);
+  animation: p3-hud-pulse 2.4s ease-in-out infinite;
+}
+
+.home-player-hud.is-guest .player-hud-dot {
+  background: #8cc2f2;
+  box-shadow: none;
+  animation: none;
+}
+
+.home-player-hud.is-admin .player-hud-dot {
+  background: var(--p3-vermilion);
+  box-shadow: 0 0 8px rgb(242 38 19 / 85%);
+}
+
+.player-hud-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+
+.player-hud-name {
+  font-size: 1.16rem;
+  font-weight: 800;
+  color: var(--p3-paper);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.22;
+}
+
+.home-player-hud:hover .player-hud-name {
+  color: var(--p3-ink);
+}
+
+.player-hud-cue {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #9beeff;
+}
+
+.home-player-hud:hover .player-hud-cue {
+  color: var(--p3-vermilion);
+}
+
+@keyframes p3-hud-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
+}
+
+@media (max-width: 980px) {
+  .home-player-hud {
+    top: 12px;
+    left: 16px;
+  }
+  .player-hud-avatar {
+    width: 46px;
+    height: 46px;
+  }
+  .player-hud-initial {
+    font-size: 1.5rem;
+  }
+  .player-hud-plate {
+    min-width: 164px;
+    min-height: 44px;
+    padding: 6px 14px 6px 18px;
+  }
+  .player-hud-name {
+    font-size: 0.96rem;
+  }
+}
+
+/* =====================================================================
    HERO LAYOUT & TYPOGRAPHY
    ===================================================================== */
 .home-page {
@@ -474,7 +692,13 @@ onMounted(loadContent);
   min-height: calc(100svh - var(--site-topbar-height));
   width: min(1340px, calc(100% - clamp(40px, 5.2vw, 92px)));
   margin: 0 auto;
-  padding: calc(clamp(16px, 2.8svh, 38px) + var(--site-hud-clearance)) 0 clamp(20px, 3.2svh, 38px);
+  padding: calc(96px + clamp(8px, 1.4svh, 20px)) 0 clamp(14px, 2.2svh, 28px);
+}
+
+@media (max-width: 900px) {
+  .home-page {
+    padding: 72px 0 28px;
+  }
 }
 
 /* Bottom-right compact circular admin quick-actions */

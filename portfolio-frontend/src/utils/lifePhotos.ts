@@ -70,6 +70,56 @@ export function formatPhotoCalendar(takenDate: string | null | undefined, create
   return { monthDay: '--/--', year: '', fullDate: '' }
 }
 
+export interface PackedPhotoItem {
+  photo: LifePhoto
+  orderIndex: number
+}
+
+export interface PhotoCollagePose {
+  tilt: string
+  shiftX: string
+  tapeTilt: string
+}
+
+const COLLAGE_TILTS = [-2.2, 1.7, -1.2, 2.3, -1.6, 1.3, -2.0, 1.5]
+const COLLAGE_SHIFTS = [-3, 4, -2, 3, 2, -4, 3, -2]
+const TAPE_TILTS = [-6, 5, -4, 7, -5, 4, -7, 6]
+
+export function packPhotosIntoColumns(photos: LifePhoto[], columnCount: number): PackedPhotoItem[][] {
+  const count = Math.max(1, Math.floor(columnCount))
+  const columns: PackedPhotoItem[][] = Array.from({ length: count }, () => [])
+  const heights = new Array<number>(count).fill(0)
+
+  for (let i = 0; i < photos.length; i++) {
+    const photo = photos[i]!
+    let targetCol = 0
+    for (let c = 1; c < count; c++) {
+      if (heights[c]! < heights[targetCol]!) {
+        targetCol = c
+      }
+    }
+    columns[targetCol]!.push({ photo, orderIndex: i })
+    const ratio = (photo.width && photo.height && photo.width > 0 && photo.height > 0)
+      ? Math.min(1.55, Math.max(0.55, photo.height / photo.width))
+      : 0.85
+    const captionWeight = (photo.caption || photo.location || photo.tag) ? 0.3 : 0.08
+    heights[targetCol] = heights[targetCol]! + ratio + captionWeight
+  }
+  return columns
+}
+
+export function photoCollagePose(photoId: number, orderIndex: number): PhotoCollagePose {
+  const seed = Math.abs((photoId * 31) + (orderIndex * 17))
+  const tilt = COLLAGE_TILTS[seed % COLLAGE_TILTS.length] ?? 0
+  const shiftX = COLLAGE_SHIFTS[(seed >> 2) % COLLAGE_SHIFTS.length] ?? 0
+  const tapeTilt = TAPE_TILTS[(seed >> 1) % TAPE_TILTS.length] ?? 0
+  return {
+    tilt: `${tilt}deg`,
+    shiftX: `${shiftX}px`,
+    tapeTilt: `${tapeTilt}deg`,
+  }
+}
+
 export function todayIsoDate(): string {
   const d = new Date()
   const y = d.getFullYear()
