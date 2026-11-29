@@ -517,7 +517,10 @@ onUnmounted(() => {
 
             <!-- Mini P3R Calendar Date Plaque -->
             <div class="memory-date-plaque" aria-hidden="true">
-              <span class="memory-date-md">{{ formatPhotoCalendar(photo.takenDate, photo.createdAt).monthDay }}</span>
+              <span class="memory-date-md">
+                <small v-if="formatPhotoCalendar(photo.takenDate, photo.createdAt).year" class="memory-date-year">{{ formatPhotoCalendar(photo.takenDate, photo.createdAt).year }}</small>
+                <span>{{ formatPhotoCalendar(photo.takenDate, photo.createdAt).monthDay }}</span>
+              </span>
               <span v-if="photo.pinned" class="memory-pin-flag">{{ copy.pinned }}</span>
             </div>
 
@@ -1140,9 +1143,11 @@ onUnmounted(() => {
 }
 
 .memory-date-md {
-  display: inline-block;
-  padding: 2px 11px 2px 9px;
-  background: rgb(5 14 38 / 90%);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 12px 2px 9px;
+  background: rgb(5 14 38 / 92%);
   border-left: 3px solid var(--p3-cyan);
   color: var(--p3-paper);
   font-family: var(--font-display);
@@ -1154,10 +1159,22 @@ onUnmounted(() => {
   transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
 
+.memory-date-year {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--p3-cyan);
+  transition: color .15s ease;
+}
+
 .memory-card:hover .memory-date-md {
   background: var(--p3-paper);
   border-left-color: var(--p3-vermilion);
   color: var(--p3-ink);
+}
+
+.memory-card:hover .memory-date-year {
+  color: #1248bc;
 }
 
 .memory-pin-flag {
