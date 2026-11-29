@@ -8,11 +8,19 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 defineProps<{ greeting: string; subtitle?: string; skipLabel: string }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
+const isPlaying = ref(false)
 const storageKey = 'kaede_home_welcome_seen'
+let holdTimer: ReturnType<typeof setTimeout> | undefined
 let fallback: ReturnType<typeof setTimeout> | undefined
+let rafA = 0
+let rafB = 0
 
 function finish() {
+  clearTimeout(holdTimer)
   clearTimeout(fallback)
+  if (rafA) cancelAnimationFrame(rafA)
+  if (rafB) cancelAnimationFrame(rafB)
+  isPlaying.value = false
   if (dialog.value?.open) dialog.value.close()
 }
 
@@ -26,7 +34,16 @@ onMounted(() => {
   hasPlayedInDocument = true
   try { sessionStorage.setItem(storageKey, '1') }
   catch { /* The document flag still suppresses repeat playback. */ }
-  fallback = setTimeout(finish, 3000)
+
+  // Wait for two animation frames so the full-blue cover actually paints before starting the hold + drop.
+  rafA = requestAnimationFrame(() => {
+    rafB = requestAnimationFrame(() => {
+      holdTimer = setTimeout(() => {
+        isPlaying.value = true
+      }, 210)
+    })
+  })
+  fallback = setTimeout(finish, 3350)
 })
 
 onBeforeUnmount(finish)
@@ -37,6 +54,7 @@ onBeforeUnmount(finish)
     <dialog
       ref="dialog"
       class="home-welcome"
+      :class="{ 'is-playing': isPlaying }"
       aria-labelledby="home-welcome-title"
       @cancel.prevent="finish"
       @animationend.self="finish"
@@ -99,6 +117,9 @@ onBeforeUnmount(finish)
 .home-welcome[open] {
   display: grid;
   place-items: center;
+}
+
+.home-welcome[open].is-playing {
   animation: welcome-out 2.75s ease-out both;
 }
 
@@ -151,13 +172,17 @@ onBeforeUnmount(finish)
   overflow-wrap: anywhere;
 }
 
-/* Water container covers the viewport initially, then sinks smoothly downward */
+/* Water container covers 100% of the viewport initially, then sinks smoothly from the top edge */
 .welcome-water {
   position: absolute;
-  inset: -18vh 0 0 0;
+  inset: -24vh 0 0 0;
   z-index: 2;
   pointer-events: none;
-  animation: welcome-drop 2.15s cubic-bezier(0.28, 0.04, 0.22, 1) both;
+  transform: translateY(0);
+}
+
+.home-welcome.is-playing .welcome-water {
+  animation: welcome-drop 2.15s cubic-bezier(0.4, 0.02, 0.35, 1) both;
 }
 
 .welcome-wave {
@@ -215,7 +240,7 @@ onBeforeUnmount(finish)
 /* Front main water sheet: crisp P3R ocean blue gradient */
 .welcome-wave--front {
   top: 32px;
-  opacity: 0.88;
+  opacity: 0.96;
   animation: wave-sway-right 1.9s -0.45s ease-in-out infinite alternate;
 }
 
@@ -253,7 +278,7 @@ onBeforeUnmount(finish)
 
 @keyframes welcome-drop {
   0% { transform: translateY(0); }
-  100% { transform: translateY(122vh); }
+  100% { transform: translateY(130vh); }
 }
 
 @keyframes wave-sway-right {
