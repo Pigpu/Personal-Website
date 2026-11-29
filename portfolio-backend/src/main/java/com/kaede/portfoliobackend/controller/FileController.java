@@ -3,12 +3,17 @@ package com.kaede.portfoliobackend.controller;
 import com.kaede.portfoliobackend.service.CosStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -30,6 +35,102 @@ public class FileController {
 
     @Autowired(required = false)
     private CosStorageService cosStorage;
+
+    private static final Set<String> AUDIO_EXTENSIONS = Set.of(
+            ".mp3", ".flac", ".m4a", ".wav", ".ogg", ".aac", ".opus", ".webm"
+    );
+
+    public record CosPresignRequest(String scope, String filename, String contentType) {}
+
+    /**
+     * 管理员专用：签发 15 分钟有效的单文件腾讯云 COS PUT 预签名凭证，供浏览器直传大文件（绕过服务器带宽与网关超时）。
+     */
+    @PostMapping("/upload/cos-presign")
+    public ResponseEntity<CosStorageService.PresignedUpload> presignCosUpload(
+            @RequestBody(required = false) CosPresignRequest request
+    ) {
+        if (request == null || request.scope() == null || request.scope().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少上传作用域");
+        }
+        String scope = request.scope().trim().toLowerCase(Locale.ROOT);
+        String cosFolder = switch (scope) {
+            case "listening" -> "listening";
+            case "cover" -> "projects/covers";
+            case "media" -> "projects/media";
+            case "attachment" -> "projects/files";
+            case "premium" -> "premium";
+            case "article" -> "articles";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持的上传类型: " + scope);
+        };
+
+        String filename = Objects.requireNonNullElse(request.filename(), "").trim();
+        String ext = "";
+        int dot = filename.lastIndexOf('.');
+        if (dot >= 0) {
+            String candidate = filename.substring(dot).toLowerCase(Locale.ROOT);
+            if (candidate.matches("^\\.[a-z0-9]{1,10}$")) {
+                ext = candidate;
+            }
+        }
+        String rawType = Objects.requireNonNullElse(request.contentType(), "").trim().toLowerCase(Locale.ROOT);
+        if (ext.isEmpty()) {
+            ext = inferExtensionFromMime(rawType, scope);
+        }
+        if ("listening".equals(scope) && !AUDIO_EXTENSIONS.contains(ext)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "仅支持 MP3 / FLAC / M4A / WAV / OGG / AAC 音频格式");
+        }
+        String resolvedType = !rawType.isEmpty() ? rawType : inferMimeFromExtension(ext);
+
+        if (cosStorage == null || !cosStorage.isConfigured()) {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(new CosStorageService.PresignedUpload(false, "", "", "", "", "", ""));
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(cosStorage.createPresignedPut(cosFolder, ext, resolvedType));
+    }
+
+    private static String inferExtensionFromMime(String mime, String scope) {
+        return switch (mime) {
+            case "audio/mpeg", "audio/mp3" -> ".mp3";
+            case "audio/flac" -> ".flac";
+            case "audio/mp4", "audio/x-m4a" -> ".m4a";
+            case "audio/wav", "audio/x-wav" -> ".wav";
+            case "audio/ogg" -> ".ogg";
+            case "audio/aac" -> ".aac";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
+            case "image/webp" -> ".webp";
+            case "image/jpeg", "image/jpg" -> ".jpg";
+            case "image/png" -> ".png";
+            case "image/gif" -> ".gif";
+            case "image/avif" -> ".avif";
+            default -> "article".equals(scope) ? ".webp" : "";
+        };
+    }
+
+    private static String inferMimeFromExtension(String ext) {
+        return switch (ext) {
+            case ".mp3" -> "audio/mpeg";
+            case ".flac" -> "audio/flac";
+            case ".m4a" -> "audio/mp4";
+            case ".wav" -> "audio/wav";
+            case ".ogg" -> "audio/ogg";
+            case ".aac" -> "audio/aac";
+            case ".opus" -> "audio/opus";
+            case ".mp4" -> "video/mp4";
+            case ".webm" -> "video/webm";
+            case ".webp" -> "image/webp";
+            case ".jpg", ".jpeg" -> "image/jpeg";
+            case ".png" -> "image/png";
+            case ".gif" -> "image/gif";
+            case ".avif" -> "image/avif";
+            case ".pdf" -> "application/pdf";
+            case ".zip" -> "application/zip";
+            default -> "application/octet-stream";
+        };
+    }
 
     /**
      * 原有接口：保持不变 (供文章编辑器使用)

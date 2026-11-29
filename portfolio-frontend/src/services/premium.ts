@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { tryDirectCosUpload } from './cosDirectUpload.ts'
 
 export interface PremiumAudio {
   id: number
@@ -38,7 +39,13 @@ export async function publishPremiumAudio(value: PremiumDraft): Promise<void> {
   // Publishing only submits editable fields; existing UUIDs and records are never rewritten.
   await axios.post('/api/premium/admin/save', { title: value.title.trim(), audioUrl: value.audioUrl.trim() })
 }
-export async function uploadPremiumAudio(file: File): Promise<string> {
+export async function uploadPremiumAudio(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<string> {
+  const direct = await tryDirectCosUpload('media', file, onProgress)
+  if (direct) return direct.url
+
   const body = new FormData()
   body.append('file', file)
   body.append('type', 'media')

@@ -40,6 +40,15 @@ public class CosStorageService {
 
     public record UploadedObject(String key, String url) {}
     public record StorageStatus(boolean cosConfigured, String bucket, String region) {}
+    public record PresignedUpload(
+            boolean directUpload,
+            String uploadUrl,
+            String authorization,
+            String key,
+            String publicUrl,
+            String contentType,
+            String cacheControl
+    ) {}
 
     private final String secretId;
     private final String secretKey;
@@ -98,6 +107,34 @@ public class CosStorageService {
         String key = buildObjectKey(folderPrefix, extension);
         sendPutRequest(key, contentType, HttpRequest.BodyPublishers.ofByteArray(bytes), Duration.ofSeconds(60));
         return new UploadedObject(key, publicUrlForKey(key));
+    }
+
+    /**
+     * Generates a short-lived (15 min) single-object PUT authorization token so the
+     * browser can upload directly to Tencent COS without proxying large files through the app server.
+     */
+    public PresignedUpload createPresignedPut(String folderPrefix, String extension, String contentType) {
+        if (!isConfigured()) {
+            return new PresignedUpload(false, "", "", "", "", "", "");
+        }
+        String key = buildObjectKey(folderPrefix, extension);
+        String host = cosHost();
+        long start = Instant.now().getEpochSecond() - 60;
+        long end = start + 900;
+        String authorization = buildAuthorization(secretId, secretKey, "PUT", "/" + key, host, start, end);
+        String uploadUrl = "https://" + host + "/" + key;
+        String resolvedType = (contentType == null || contentType.isBlank())
+                ? "application/octet-stream"
+                : contentType.trim();
+        return new PresignedUpload(
+                true,
+                uploadUrl,
+                authorization,
+                key,
+                publicUrlForKey(key),
+                resolvedType,
+                "public, max-age=31536000, immutable"
+        );
     }
 
     public UploadedObject uploadMultipartFile(MultipartFile file, String folderPrefix, String extension, String contentType) {

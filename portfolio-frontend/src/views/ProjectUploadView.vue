@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import axios from 'axios'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
 import { projectUi } from '../locales/projects'
+import { tryDirectCosUpload } from '../services/cosDirectUpload'
 import { siteLanguage } from '../services/homepage'
 import { emptyProject, projectCategories, projectChanged, projectDraft, projectPayload, uploadedMediaType } from '../utils/projects'
 import type { Project, ProjectDraft, UploadRole } from '../utils/projects'
@@ -117,13 +118,17 @@ async function uploadFile(event: Event, role: UploadRole) {
   body.append('file', file)
   body.append('type', role)
   try {
-    const response = await axios.post<string>('/api/upload/project', body, {
-      responseType: 'text',
-      onUploadProgress: event => {
-        progress[role] = event.total ? Math.min(99, Math.round(event.loaded * 100 / event.total)) : 0
-      },
-    })
-    const url = response.data.trim()
+    const direct = await tryDirectCosUpload(role, file, pct => { progress[role] = pct })
+    let url = direct?.url || ''
+    if (!url) {
+      const response = await axios.post<string>('/api/upload/project', body, {
+        responseType: 'text',
+        onUploadProgress: event => {
+          progress[role] = event.total ? Math.min(99, Math.round(event.loaded * 100 / event.total)) : 0
+        },
+      })
+      url = response.data.trim()
+    }
     if (!/^https?:\/\//i.test(url) && !url.startsWith('/uploads/')) throw new Error('Invalid upload response')
     if (role === 'cover') form.coverUrl = url
     if (role === 'media') {

@@ -3,6 +3,7 @@ package com.kaede.portfoliobackend;
 import com.kaede.portfoliobackend.config.JwtAuthenticationFilter;
 import com.kaede.portfoliobackend.config.SecurityConfig;
 import com.kaede.portfoliobackend.controller.ArticleController;
+import com.kaede.portfoliobackend.controller.FileController;
 import com.kaede.portfoliobackend.controller.LifePhotoController;
 import com.kaede.portfoliobackend.entity.Article;
 import com.kaede.portfoliobackend.entity.LifePhoto;
@@ -203,6 +204,28 @@ class LifePhotoUnitTests {
         verify(cos, times(1)).deleteManagedUrlQuietly(orphanUrl, "articles/");
         verify(cos, never()).deleteManagedUrlQuietly(referencedUrl, "articles/");
         verify(cos, never()).deleteManagedUrlQuietly(photoWallUrl, "articles/");
+    }
+
+    @Test
+    void createPresignedPutGeneratesSingleObjectV5PutAuthAndValidatesScope() {
+        CosStorageService configured = new CosStorageService("AKIDtest", "SecretKey", "kaede-audio-1406202479", "ap-guangzhou", "", "photos");
+        var presigned = configured.createPresignedPut("listening", ".mp3", "audio/mpeg");
+        assertTrue(presigned.directUpload());
+        assertTrue(presigned.key().startsWith("listening/"));
+        assertTrue(presigned.key().endsWith(".mp3"));
+        assertEquals("https://kaede-audio-1406202479.cos.ap-guangzhou.myqcloud.com/" + presigned.key(), presigned.uploadUrl());
+        assertEquals(presigned.uploadUrl(), presigned.publicUrl());
+        assertTrue(presigned.authorization().startsWith("q-sign-algorithm=sha1&q-ak=AKIDtest&"));
+
+        CosStorageService unconfigured = new CosStorageService("", "", "kaede-audio-1406202479", "ap-guangzhou", "", "photos");
+        assertFalse(unconfigured.createPresignedPut("listening", ".mp3", "audio/mpeg").directUpload());
+
+        FileController fc = new FileController();
+        ReflectionTestUtils.setField(fc, "cosStorage", configured);
+        var ok = fc.presignCosUpload(new FileController.CosPresignRequest("listening", "track.mp3", "audio/mpeg"));
+        assertTrue(ok.getBody().directUpload());
+        assertThrows(ResponseStatusException.class, () -> fc.presignCosUpload(new FileController.CosPresignRequest("listening", "evil.exe", "application/octet-stream")));
+        assertThrows(ResponseStatusException.class, () -> fc.presignCosUpload(new FileController.CosPresignRequest("../secrets", "a.mp3", "audio/mpeg")));
     }
 }
 

@@ -6,6 +6,7 @@ import axios from 'axios'
 import FixedSiteBackground from '../components/FixedSiteBackground.vue'
 import P3RichEditor from '../components/P3RichEditor.vue'
 import { articleUi } from '../locales/articles'
+import { tryDirectCosUpload } from '../services/cosDirectUpload'
 import { siteLanguage } from '../services/homepage'
 import { preparePhotoForUpload } from '../services/lifePhotos'
 import { articleChanged, articlePayload, DRAFT_KEY, emptyArticle, extractAllImageUrls, findOrphanUploadedUrls, isArticleBodyEmpty, parseArticleDraft } from '../utils/articles'
@@ -194,10 +195,14 @@ async function handleUploadImages(files: File[]): Promise<string[]> {
     const urls: string[] = []
     for (const file of files) {
       const prepared = await preparePhotoForUpload(file)
-      const body = new FormData()
-      body.append('image', prepared.fullFile)
-      const result = await axios.post<string>('/api/upload', body, { responseType: 'text' })
-      const url = result.data.trim()
+      const direct = await tryDirectCosUpload('article', prepared.fullFile)
+      let url = direct?.url || ''
+      if (!url) {
+        const body = new FormData()
+        body.append('image', prepared.fullFile)
+        const result = await axios.post<string>('/api/upload', body, { responseType: 'text' })
+        url = result.data.trim()
+      }
       if (!/^https?:\/\//i.test(url) && !url.startsWith('/uploads/')) throw new Error('Invalid upload response')
       sessionUploadedUrls.add(url)
       urls.push(url)

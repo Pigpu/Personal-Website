@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { tryDirectCosUpload } from './cosDirectUpload.ts'
 
 export type SiteLanguage = 'zh' | 'en' | 'ja'
 export type EditorSection = 'profile' | 'quotes' | 'listening'
@@ -47,6 +48,9 @@ export async function uploadListeningAudio(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<{ key: string; url: string }> {
+  const direct = await tryDirectCosUpload('listening', file, onProgress)
+  if (direct) return direct
+
   const body = new FormData()
   body.append('file', file)
   return (await axios.post<{ key: string; url: string }>('/api/home/admin/listening/upload', body, {
