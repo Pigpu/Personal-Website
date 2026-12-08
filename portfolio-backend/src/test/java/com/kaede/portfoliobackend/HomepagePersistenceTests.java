@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.List;
 import java.util.Map;
 import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
@@ -59,25 +60,75 @@ class HomepagePersistenceTests {
     }
 
     @Test void allThreeTranslationsAndLiteralCharactersSurviveDatabaseRoundTrip() {
-        var zh = new HomepageService.TranslationInput("中文简介\n第二行", "", "test@example.test", "<b>plain text</b>", "Memento Mori", "记住你终有一死\n所以此刻全力以赴");
-        var en = new HomepageService.TranslationInput("English intro", "Paragraph 2", "contact@example.test", "Additional note", "Memento Mori", "Remember, You Will Die.");
-        var ja = new HomepageService.TranslationInput("日本語の紹介", "", "test@example.test", "連絡先", "", "");
+        var zh = new HomepageService.TranslationInput("你好，我是Kaede", "你也可以叫我 Pigpu / P酱", "中文简介\n第二行", "", "test@example.test", "<b>plain text</b>", "Memento Mori", "记住你终有一死\n所以此刻全力以赴");
+        var en = new HomepageService.TranslationInput("Hi, I'm Kaede", "Call me Pigpu or Sophie", "English intro", "Paragraph 2", "contact@example.test", "Additional note", "Memento Mori", "Remember, You Will Die.");
+        var ja = new HomepageService.TranslationInput("こんにちは、\n清水かえでです", "Pigpuなどと呼んでください", "日本語の紹介", "", "test@example.test", "連絡先", "", "");
         service.saveProfile(new HomepageService.ProfileInput(Map.of("zh", zh, "en", en, "ja", ja)));
         entityManager.flush();
         entityManager.clear();
         var result = service.getContent().translations();
         assertEquals(3, result.size());
+        assertEquals("你好，我是Kaede", result.get("zh").getGreeting());
+        assertEquals("你也可以叫我 Pigpu / P酱", result.get("zh").getIntro());
         assertEquals(zh.desc1(), result.get("zh").getDesc1());
         assertEquals("", result.get("zh").getDesc2());
         assertEquals("test@example.test", result.get("zh").getContactPublic());
         assertEquals("<b>plain text</b>", result.get("zh").getContactProf());
         assertEquals("Memento Mori", result.get("zh").getWelcomeTitle());
         assertEquals("记住你终有一死\n所以此刻全力以赴", result.get("zh").getWelcomeSubtitle());
+        assertEquals("Hi, I'm Kaede", result.get("en").getGreeting());
+        assertEquals("Call me Pigpu or Sophie", result.get("en").getIntro());
         assertEquals(en.desc1(), result.get("en").getDesc1());
         assertEquals("Memento Mori", result.get("en").getWelcomeTitle());
+        assertEquals("こんにちは、\n清水かえでです", result.get("ja").getGreeting());
         assertEquals(ja.desc1(), result.get("ja").getDesc1());
         assertEquals("", result.get("ja").getWelcomeTitle());
         assertEquals("", result.get("ja").getWelcomeSubtitle());
+    }
+
+    @Test void interestTagsSupportMultilingualCrudReorderAndDeletion() {
+        entityManager.createNativeQuery("DELETE FROM homepage_interest_tags").executeUpdate();
+        entityManager.clear();
+
+        var first = service.saveInterestTag(null, new HomepageService.InterestTagInput(
+                "音MAD / DTM", "OtoMAD & DTM", "音MAD・DTM",
+                "喜欢做节奏切片和编曲。\n主要用 FL Studio 和 AE。",
+                "Making rhythm remixes and electronic tracks.",
+                "FL StudioやAEで制作しています。"
+        ));
+        var second = service.saveInterestTag(null, new HomepageService.InterestTagInput(
+                "Persona 3", "Persona 3", "ペルソナ3",
+                "深海蓝 UI 灵感来源。", "Inspiration for the P3R UI.", "UIデザインの原点。"
+        ));
+        entityManager.flush();
+        entityManager.clear();
+
+        var loaded = service.getContent().interestTags();
+        assertEquals(2, loaded.size());
+        assertEquals(first.getId(), loaded.get(0).getId());
+        assertEquals("音MAD / DTM", loaded.get(0).getLabelZh());
+        assertEquals("OtoMAD & DTM", loaded.get(0).getLabelEn());
+        assertEquals("音MAD・DTM", loaded.get(0).getLabelJa());
+        assertEquals("喜欢做节奏切片和编曲。\n主要用 FL Studio 和 AE。", loaded.get(0).getDescriptionZh());
+
+        var updated = service.saveInterestTag(second.getId(), new HomepageService.InterestTagInput(
+                "P3R", "Persona 3 Reload", "ペルソナ3 リロード",
+                "Memento Mori", "Remember you will die.", "メメント・モリ"
+        ));
+        assertEquals(second.getSortOrder(), updated.getSortOrder());
+        assertEquals("P3R", updated.getLabelZh());
+
+        var reordered = service.reorderInterestTags(new HomepageService.InterestTagReorderInput(List.of(second.getId(), first.getId())));
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(List.of(second.getId(), first.getId()), reordered.stream().map(t -> t.getId()).toList());
+
+        service.deleteInterestTag(first.getId());
+        entityManager.flush();
+        entityManager.clear();
+        var remaining = service.getInterestTags();
+        assertEquals(1, remaining.size());
+        assertEquals(second.getId(), remaining.get(0).getId());
     }
 
     @Test void quoteSelectionHonorsLanguageAndEnabledState() {

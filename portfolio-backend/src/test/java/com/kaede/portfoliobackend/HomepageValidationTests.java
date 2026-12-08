@@ -6,13 +6,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.server.ResponseStatusException;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class HomepageValidationTests {
-    private final HomepageService service = new HomepageService(mock(HomepageTranslationRepository.class), mock(HomepageQuoteRepository.class), mock(HomepageListeningRepository.class), mock(HomepageCountdownRepository.class));
+    private final HomepageInterestTagRepository interestTags = mock(HomepageInterestTagRepository.class);
+    private final HomepageService service = new HomepageService(
+            mock(HomepageTranslationRepository.class),
+            mock(HomepageQuoteRepository.class),
+            mock(HomepageListeningRepository.class),
+            mock(HomepageCountdownRepository.class),
+            interestTags
+    );
 
     @ParameterizedTest
     @ValueSource(strings = {"2026-02-29", "2026-04-31", "2026-13-01", "2026-00-10", "2026-01-00", "26-01-01", "2026-1-01", "2026-01-01T00:00:00Z", "0000-01-01", "", "not a date"})
@@ -67,6 +75,18 @@ class HomepageValidationTests {
         assertThrows(ResponseStatusException.class, () -> service.saveQuote(null, new HomepageService.QuoteInput("  ", "", null, true)));
         assertThrows(ResponseStatusException.class, () -> service.saveQuote(null, new HomepageService.QuoteInput("a".repeat(501), "", null, true)));
         assertThrows(ResponseStatusException.class, () -> service.saveQuote(null, new HomepageService.QuoteInput("hello", "", "fr", true)));
+    }
+
+    @Test void validatesInterestTagLabelsLengthLimitAndReorderInput() {
+        assertThrows(ResponseStatusException.class, () -> service.saveInterestTag(null, null));
+        assertThrows(ResponseStatusException.class, () -> service.saveInterestTag(null, new HomepageService.InterestTagInput("  ", "", " ", "desc", "", "")));
+        assertThrows(ResponseStatusException.class, () -> service.saveInterestTag(null, new HomepageService.InterestTagInput("a".repeat(61), "", "", "", "", "")));
+        assertThrows(ResponseStatusException.class, () -> service.saveInterestTag(null, new HomepageService.InterestTagInput("DTM", "", "", "a".repeat(2001), "", "")));
+        when(interestTags.count()).thenReturn(20L);
+        assertThrows(ResponseStatusException.class, () -> service.saveInterestTag(null, new HomepageService.InterestTagInput("DTM", "", "", "", "", "")));
+        assertThrows(ResponseStatusException.class, () -> service.reorderInterestTags(null));
+        assertThrows(ResponseStatusException.class, () -> service.reorderInterestTags(new HomepageService.InterestTagReorderInput(List.of())));
+        assertThrows(ResponseStatusException.class, () -> service.reorderInterestTags(new HomepageService.InterestTagReorderInput(List.of(1L, 1L))));
     }
 
 }

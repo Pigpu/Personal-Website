@@ -11,6 +11,12 @@ public class HomepageTranslation {
     @Column(length = 2)
     private String language;
 
+    @Column(name = "greeting", nullable = false, length = 200)
+    private String greeting = "";
+
+    @Column(name = "intro", nullable = false, length = 500)
+    private String intro = "";
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String desc1;
     @Column(nullable = false, columnDefinition = "TEXT")
@@ -20,9 +26,9 @@ public class HomepageTranslation {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String contactProf;
 
-    @Column(name = "welcome_title", nullable = false, columnDefinition = "varchar(200) not null default ''")
+    @Column(name = "welcome_title", nullable = false, length = 200)
     private String welcomeTitle = "";
 
-    @Column(name = "welcome_subtitle", nullable = false, columnDefinition = "varchar(500) not null default ''")
+    @Column(name = "welcome_subtitle", nullable = false, length = 500)
     private String welcomeSubtitle = "";
 }

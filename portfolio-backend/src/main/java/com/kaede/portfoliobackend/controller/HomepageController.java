@@ -1,5 +1,6 @@
 package com.kaede.portfoliobackend.controller;
 
+import com.kaede.portfoliobackend.entity.HomepageInterestTag;
 import com.kaede.portfoliobackend.entity.HomepageQuote;
 import com.kaede.portfoliobackend.entity.HomepageListening;
 import com.kaede.portfoliobackend.entity.HomepageCountdown;
@@ -74,5 +75,31 @@ public class HomepageController {
     @PutMapping("/admin/countdown")
     public HomepageCountdown saveCountdown(@RequestBody HomepageService.CountdownInput input) {
         return service.saveCountdown(input);
+    }
+
+    @GetMapping("/admin/interest-tags")
+    public ResponseEntity<List<HomepageInterestTag>> getInterestTags() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.getInterestTags());
+    }
+
+    @PostMapping("/admin/interest-tags")
+    public ResponseEntity<HomepageInterestTag> addInterestTag(@RequestBody HomepageService.InterestTagInput input) {
+        return ResponseEntity.status(201).body(service.saveInterestTag(null, input));
+    }
+
+    @PutMapping("/admin/interest-tags/{id}")
+    public HomepageInterestTag updateInterestTag(@PathVariable Long id, @RequestBody HomepageService.InterestTagInput input) {
+        return service.saveInterestTag(id, input);
+    }
+
+    @DeleteMapping("/admin/interest-tags/{id}")
+    public ResponseEntity<Void> deleteInterestTag(@PathVariable Long id) {
+        service.deleteInterestTag(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/admin/interest-tags/reorder")
+    public List<HomepageInterestTag> reorderInterestTags(@RequestBody HomepageService.InterestTagReorderInput input) {
+        return service.reorderInterestTags(input);
     }
 }

@@ -25,7 +25,9 @@ const dirty = ref(false)
 const error = ref('')
 const success = ref('')
 const pendingAction = ref<(() => void) | null>(null)
-const blankTranslation = (): HomeTranslation => ({ desc1: '', desc2: '', contactPublic: '', contactProf: '', welcomeTitle: '', welcomeSubtitle: '' })
+const blankTranslation = (): HomeTranslation => ({
+  greeting: '', intro: '', desc1: '', desc2: '', contactPublic: '', contactProf: '', welcomeTitle: '', welcomeSubtitle: '',
+})
 const translations = reactive<Record<SiteLanguage, HomeTranslation>>({ zh: blankTranslation(), en: blankTranslation(), ja: blankTranslation() })
 const listening = reactive<Listening>({ artist: '', title: '', url: '', enabled: false })
 const quotes = ref<Quote[]>([])
@@ -36,6 +38,8 @@ const fields = ['desc1', 'desc2', 'contactPublic', 'contactProf'] as const
 function fallbackTranslation(lang: SiteLanguage): HomeTranslation {
   return {
     ...blankTranslation(),
+    greeting: t('home.greeting', {}, { locale: lang }),
+    intro: t('home.intro', {}, { locale: lang }),
     ...(Object.fromEntries(fields.map(field => [field, t(`home.${field}`, {}, { locale: lang })])) as unknown as HomeTranslation),
   }
 }
@@ -109,8 +113,11 @@ async function load() {
   try {
     const [home, song, list] = await Promise.all([getHomeContent(), getListening(), getQuotes()])
     for (const lang of siteLanguages) {
+      const fallback = fallbackTranslation(lang.value)
       const saved = home.translations[lang.value]
-      Object.assign(translations[lang.value], blankTranslation(), saved ?? fallbackTranslation(lang.value))
+      Object.assign(translations[lang.value], blankTranslation(), saved ?? fallback)
+      if (!translations[lang.value].greeting?.trim()) translations[lang.value].greeting = fallback.greeting
+      if (!translations[lang.value].intro?.trim()) translations[lang.value].intro = fallback.intro
     }
     Object.assign(listening, song)
     audioUploaded.value = false
@@ -212,16 +219,25 @@ onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); cl
                 <button v-for="lang in siteLanguages" :key="lang.value" type="button" :aria-pressed="language === lang.value" @click="language = lang.value">{{ lang.label }}</button>
               </div>
               <div class="editor-field">
+                <label for="home-greeting">{{ copy.greeting }}</label>
+                <textarea id="home-greeting" v-model="translations[language].greeting" :lang="language" rows="2" maxlength="200" :placeholder="copy.greetingPlaceholder" />
+              </div>
+              <div class="editor-field">
+                <label for="home-intro">{{ copy.intro }}</label>
+                <textarea id="home-intro" v-model="translations[language].intro" :lang="language" rows="2" maxlength="500" :placeholder="copy.introPlaceholder" />
+              </div>
+              <div v-for="field in fields" :key="field" class="editor-field">
+                <label :for="`home-${field}`">{{ copy[field] }}</label>
+                <textarea :id="`home-${field}`" v-model="translations[language][field]" :lang="language" :rows="field.startsWith('contact') ? 2 : 3" maxlength="5000" />
+              </div>
+              <div class="editor-divider" aria-hidden="true"></div>
+              <div class="editor-field">
                 <label for="home-welcomeTitle">{{ copy.welcomeTitle }}</label>
                 <input id="home-welcomeTitle" v-model="translations[language].welcomeTitle" :lang="language" maxlength="200" :placeholder="copy.welcomeTitlePlaceholder" />
               </div>
               <div class="editor-field">
                 <label for="home-welcomeSubtitle">{{ copy.welcomeSubtitle }}</label>
                 <textarea id="home-welcomeSubtitle" v-model="translations[language].welcomeSubtitle" :lang="language" rows="2" maxlength="500" :placeholder="copy.welcomeSubtitlePlaceholder" />
-              </div>
-              <div v-for="field in fields" :key="field" class="editor-field">
-                <label :for="`home-${field}`">{{ copy[field] }}</label>
-                <textarea :id="`home-${field}`" v-model="translations[language][field]" :lang="language" :rows="field.startsWith('contact') ? 2 : 3" maxlength="5000" />
               </div>
             </template>
             <template v-else-if="section === 'quotes'">
@@ -286,7 +302,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .editor-field { margin-bottom: 18px; }
 .editor-field label { display: block; font-size: 13px; margin-bottom: 8px; }
 .editor-field input, .editor-field textarea, .editor-field select { width: 100%; padding: 10px 12px; background: #f6f8fc; border: 1px solid #c6d4e8; border-radius: 4px; color: #214777; font-size: 14px; line-height: 1.7; }
-.editor-field textarea { resize: vertical; min-height: 80px; }
+.editor-field textarea { resize: vertical; min-height: 68px; }
+.editor-divider { height: 1px; background: #dce5f1; margin: 22px 0 20px; }
 .editor-checkbox { display: flex; align-items: center; gap: 9px; font-size: 13px; margin: 0 0 22px; }
 .editor-checkbox input { accent-color: #2857a5; }
 .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }

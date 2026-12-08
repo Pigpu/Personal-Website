@@ -38,13 +38,20 @@ class HomepageSecurityTests {
             new Operation(HttpMethod.PUT, "/api/home/admin/quotes/1", "{\"content\":\"hello\",\"enabled\":false}"),
             new Operation(HttpMethod.GET, "/api/home/admin/listening", null),
             new Operation(HttpMethod.PUT, "/api/home/admin/listening", "{\"enabled\":false}"),
-            new Operation(HttpMethod.PUT, "/api/home/admin/countdown", "{\"event\":\"修士入学考\",\"targetDate\":\"2028-02-29\"}")
+            new Operation(HttpMethod.PUT, "/api/home/admin/countdown", "{\"event\":\"修士入学考\",\"targetDate\":\"2028-02-29\"}"),
+            new Operation(HttpMethod.GET, "/api/home/admin/interest-tags", null),
+            new Operation(HttpMethod.POST, "/api/home/admin/interest-tags", "{\"labelZh\":\"DTM\",\"descriptionZh\":\"Music\"}"),
+            new Operation(HttpMethod.PUT, "/api/home/admin/interest-tags/1", "{\"labelZh\":\"DTM\",\"descriptionZh\":\"Music\"}"),
+            new Operation(HttpMethod.DELETE, "/api/home/admin/interest-tags/1", null),
+            new Operation(HttpMethod.PUT, "/api/home/admin/interest-tags/reorder", "{\"ids\":[1]}")
     );
 
     @Test void visitorsCanReadContentAndEmptyQuoteWithoutLoggingIn() throws Exception {
-        when(service.getContent()).thenReturn(new HomepageService.HomepageContent(Map.of(), null));
+        when(service.getContent()).thenReturn(new HomepageService.HomepageContent(Map.of(), null, List.of()));
         when(service.randomQuote("zh")).thenReturn(Optional.empty());
-        mvc.perform(get("/api/home")).andExpect(status().isOk()).andExpect(jsonPath("$.translations").isMap())
+        mvc.perform(get("/api/home")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.translations").isMap())
+                .andExpect(jsonPath("$.interestTags").isArray())
                 .andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get("/api/home/quote")).andExpect(status().isNoContent());
     }
@@ -96,6 +103,11 @@ class HomepageSecurityTests {
         verify(service).saveCountdown(any());
         verify(service).saveQuote(isNull(), any());
         verify(service).saveQuote(eq(1L), any());
+        verify(service).getInterestTags();
+        verify(service).saveInterestTag(isNull(), any());
+        verify(service).saveInterestTag(eq(1L), any());
+        verify(service).deleteInterestTag(eq(1L));
+        verify(service).reorderInterestTags(any());
     }
 
     @Test void forgedRoleInInvalidTokenDoesNotGrantAdminAccess() throws Exception {

@@ -1,7 +1,18 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import axios from 'axios'
-import { clearQuoteCache, getRandomQuote, saveQuote, siteLanguage, songLink } from '../src/services/homepage.ts'
+import {
+  clearQuoteCache,
+  deleteInterestTag,
+  getInterestTags,
+  getRandomQuote,
+  localizeInterestTag,
+  reorderInterestTags,
+  saveInterestTag,
+  saveQuote,
+  siteLanguage,
+  songLink,
+} from '../src/services/homepage.ts'
 import {
   _resetListeningPlayerForTest,
   listeningPlayerState,
@@ -13,10 +24,12 @@ import {
 const originalGet = axios.get
 const originalPost = axios.post
 const originalPut = axios.put
+const originalDelete = axios.delete
 afterEach(() => {
   axios.get = originalGet
   axios.post = originalPost
   axios.put = originalPut
+  axios.delete = originalDelete
   clearQuoteCache()
 })
 
@@ -96,6 +109,74 @@ test('unsupported site languages fall back to Chinese', () => {
   assert.equal(siteLanguage('en'), 'en')
   assert.equal(siteLanguage('ja'), 'ja')
   assert.equal(siteLanguage('unknown'), 'zh')
+})
+
+test('localizeInterestTag selects active language and gracefully falls back across languages', () => {
+  const full = {
+    labelZh: '音MAD',
+    labelEn: 'OtoMAD',
+    labelJa: '音MAD制作',
+    descriptionZh: '中文介绍',
+    descriptionEn: 'English copy',
+    descriptionJa: '日本語の紹介',
+  }
+  assert.deepEqual(localizeInterestTag(full, 'zh'), { label: '音MAD', description: '中文介绍' })
+  assert.deepEqual(localizeInterestTag(full, 'en'), { label: 'OtoMAD', description: 'English copy' })
+  assert.deepEqual(localizeInterestTag(full, 'ja'), { label: '音MAD制作', description: '日本語の紹介' })
+
+  const partial = {
+    labelZh: '摄影',
+    labelEn: '',
+    labelJa: '  ',
+    descriptionZh: '喜欢拍街景',
+    descriptionEn: '',
+    descriptionJa: '',
+  }
+  assert.deepEqual(localizeInterestTag(partial, 'en'), { label: '摄影', description: '喜欢拍街景' })
+  assert.deepEqual(localizeInterestTag(partial, 'ja'), { label: '摄影', description: '喜欢拍街景' })
+})
+
+test('interest tag admin helpers call create, update, delete, list, and reorder endpoints', async () => {
+  const sample = {
+    id: 7,
+    sortOrder: 0,
+    labelZh: 'DTM',
+    labelEn: 'DTM',
+    labelJa: 'DTM',
+    descriptionZh: '编曲',
+    descriptionEn: 'Music production',
+    descriptionJa: '作曲',
+  }
+  axios.get = async (url) => {
+    assert.equal(url, '/api/home/admin/interest-tags')
+    return { data: [sample] }
+  }
+  assert.deepEqual(await getInterestTags(), [sample])
+
+  axios.post = async (url, body) => {
+    assert.equal(url, '/api/home/admin/interest-tags')
+    assert.equal('id' in body, false)
+    return { data: sample }
+  }
+  const { id: _id, sortOrder: _sortOrder, ...draft } = sample
+  assert.deepEqual(await saveInterestTag(draft), sample)
+
+  axios.put = async (url, body) => {
+    if (url === '/api/home/admin/interest-tags/7') {
+      assert.equal('id' in body, false)
+      return { data: sample }
+    }
+    assert.equal(url, '/api/home/admin/interest-tags/reorder')
+    assert.deepEqual(body, { ids: [7, 8] })
+    return { data: [sample] }
+  }
+  assert.deepEqual(await saveInterestTag({ id: 7, ...draft }), sample)
+  assert.deepEqual(await reorderInterestTags([7, 8]), [sample])
+
+  let deletedUrl = ''
+  axios.delete = async (url) => { deletedUrl = url }
+  await deleteInterestTag(7)
+  assert.equal(deletedUrl, '/api/home/admin/interest-tags/7')
 })
 
 test('global listening player keeps playback on same track, pauses when another media plays, and resumes from paused position', async () => {

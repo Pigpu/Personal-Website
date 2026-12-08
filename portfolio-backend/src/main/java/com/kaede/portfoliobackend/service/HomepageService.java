@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
 @Transactional(readOnly = true)
 public class HomepageService {
     public record TranslationInput(
+            String greeting,
+            String intro,
             String desc1,
             String desc2,
             String contactPublic,
@@ -30,9 +32,23 @@ public class HomepageService {
     public record QuoteInput(String content, String source, String language, boolean enabled) {}
     public record ListeningInput(String artist, String title, String url, boolean enabled) {}
     public record CountdownInput(String event, String targetDate) {}
-    public record HomepageContent(Map<String, HomepageTranslation> translations, HomepageListening listening) {}
+    public record InterestTagInput(
+            String labelZh,
+            String labelEn,
+            String labelJa,
+            String descriptionZh,
+            String descriptionEn,
+            String descriptionJa
+    ) {}
+    public record InterestTagReorderInput(List<Long> ids) {}
+    public record HomepageContent(
+            Map<String, HomepageTranslation> translations,
+            HomepageListening listening,
+            List<HomepageInterestTag> interestTags
+    ) {}
 
     private static final Set<String> LANGUAGES = Set.of("zh", "en", "ja");
+    private static final int MAX_INTEREST_TAGS = 20;
     private static final Pattern UNSAFE_URL_CHARS = Pattern.compile("[\\u0000-\\u001f\\u007f\\\\]");
     private static final long MAX_AUDIO_BYTES = 80L * 1024 * 1024;
     private static final Map<String, String> AUDIO_EXT_MIME = Map.of(
@@ -49,25 +65,44 @@ public class HomepageService {
     private final HomepageQuoteRepository quotes;
     private final HomepageListeningRepository listening;
     private final HomepageCountdownRepository countdown;
+    private final HomepageInterestTagRepository interestTags;
     private final CosStorageService cosStorage;
 
-    public HomepageService(HomepageTranslationRepository translations, HomepageQuoteRepository quotes, HomepageListeningRepository listening, HomepageCountdownRepository countdown) {
-        this(translations, quotes, listening, countdown, null);
+    public HomepageService(
+            HomepageTranslationRepository translations,
+            HomepageQuoteRepository quotes,
+            HomepageListeningRepository listening,
+            HomepageCountdownRepository countdown,
+            HomepageInterestTagRepository interestTags
+    ) {
+        this(translations, quotes, listening, countdown, interestTags, null);
     }
 
     @Autowired
-    public HomepageService(HomepageTranslationRepository translations, HomepageQuoteRepository quotes, HomepageListeningRepository listening, HomepageCountdownRepository countdown, CosStorageService cosStorage) {
+    public HomepageService(
+            HomepageTranslationRepository translations,
+            HomepageQuoteRepository quotes,
+            HomepageListeningRepository listening,
+            HomepageCountdownRepository countdown,
+            HomepageInterestTagRepository interestTags,
+            CosStorageService cosStorage
+    ) {
         this.translations = translations;
         this.quotes = quotes;
         this.listening = listening;
         this.countdown = countdown;
+        this.interestTags = interestTags;
         this.cosStorage = cosStorage;
     }
 
     public HomepageContent getContent() {
         Map<String, HomepageTranslation> result = new LinkedHashMap<>();
         translations.findAll().forEach(item -> result.put(item.getLanguage(), item));
-        return new HomepageContent(result, listening.findById(1L).filter(HomepageListening::isEnabled).orElse(null));
+        return new HomepageContent(
+                result,
+                listening.findById(1L).filter(HomepageListening::isEnabled).orElse(null),
+                interestTags.findAllByOrderBySortOrderAscIdAsc()
+        );
     }
 
     @Transactional
@@ -80,6 +115,8 @@ public class HomepageService {
             if (value == null) throw badRequest("语言内容不能为空");
             HomepageTranslation item = translations.findById(language).orElseGet(HomepageTranslation::new);
             item.setLanguage(language);
+            item.setGreeting(text(value.greeting(), 200));
+            item.setIntro(text(value.intro(), 500));
             item.setDesc1(text(value.desc1(), 5000));
             item.setDesc2(text(value.desc2(), 5000));
             item.setContactPublic(text(value.contactPublic(), 5000));
@@ -89,6 +126,86 @@ public class HomepageService {
             translations.save(item);
         }
         return getContent();
+    }
+
+    public List<HomepageInterestTag> getInterestTags() {
+        return interestTags.findAllByOrderBySortOrderAscIdAsc();
+    }
+
+    @Transactional
+    public HomepageInterestTag saveInterestTag(Long id, InterestTagInput input) {
+        if (input == null) throw badRequest("请填写兴趣标签内容");
+        String labelZh = text(input.labelZh(), 60);
+        String labelEn = text(input.labelEn(), 60);
+        String labelJa = text(input.labelJa(), 60);
+        if (labelZh.isBlank() && labelEn.isBlank() && labelJa.isBlank()) {
+            throw badRequest("请至少填写一种语言的标签名称");
+        }
+        String descriptionZh = text(input.descriptionZh(), 2000);
+        String descriptionEn = text(input.descriptionEn(), 2000);
+        String descriptionJa = text(input.descriptionJa(), 2000);
+
+        HomepageInterestTag item;
+        if (id == null) {
+            if (interestTags.count() >= MAX_INTEREST_TAGS) {
+                throw badRequest("兴趣标签最多支持添加 " + MAX_INTEREST_TAGS + " 个");
+            }
+            item = new HomepageInterestTag();
+            item.setSortOrder(interestTags.findMaxSortOrder() + 1);
+        } else {
+            item = interestTags.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "兴趣标签不存在"));
+        }
+        item.setLabelZh(labelZh);
+        item.setLabelEn(labelEn);
+        item.setLabelJa(labelJa);
+        item.setDescriptionZh(descriptionZh);
+        item.setDescriptionEn(descriptionEn);
+        item.setDescriptionJa(descriptionJa);
+        return interestTags.save(item);
+    }
+
+    @Transactional
+    public void deleteInterestTag(Long id) {
+        HomepageInterestTag item = interestTags.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "兴趣标签不存在"));
+        interestTags.delete(item);
+    }
+
+    @Transactional
+    public List<HomepageInterestTag> reorderInterestTags(InterestTagReorderInput input) {
+        if (input == null || input.ids() == null || input.ids().isEmpty()) {
+            throw badRequest("请提供有效的标签排序列表");
+        }
+        List<HomepageInterestTag> existing = interestTags.findAllByOrderBySortOrderAscIdAsc();
+        Map<Long, HomepageInterestTag> byId = new LinkedHashMap<>();
+        for (HomepageInterestTag tag : existing) {
+            byId.put(tag.getId(), tag);
+        }
+        List<Long> ordered = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (Long id : input.ids()) {
+            if (id == null || !seen.add(id)) {
+                throw badRequest("标签排序列表包含无效或重复的 ID");
+            }
+            if (!byId.containsKey(id)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "兴趣标签不存在：" + id);
+            }
+            ordered.add(id);
+        }
+        for (HomepageInterestTag tag : existing) {
+            if (seen.add(tag.getId())) {
+                ordered.add(tag.getId());
+            }
+        }
+        List<HomepageInterestTag> toSave = new ArrayList<>(ordered.size());
+        for (int i = 0; i < ordered.size(); i++) {
+            HomepageInterestTag tag = byId.get(ordered.get(i));
+            tag.setSortOrder(i);
+            toSave.add(tag);
+        }
+        interestTags.saveAll(toSave);
+        return interestTags.findAllByOrderBySortOrderAscIdAsc();
     }
 
     public Optional<HomepageQuote> randomQuote(String language) {

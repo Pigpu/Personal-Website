@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import HomeContentEditor from "../components/HomeContentEditor.vue";
+import HomeInterestTagsEditor from "../components/HomeInterestTagsEditor.vue";
 import HomeWelcome from "../components/HomeWelcome.vue";
 import { homeUi } from "../locales/homepage";
 import { profileUi } from "../locales/profile";
-import { getHomeContent, getRandomQuote, siteLanguage, songLink } from "../services/homepage";
+import { getHomeContent, getRandomQuote, localizeInterestTag, siteLanguage, songLink } from "../services/homepage";
 import { refreshUserSession, userSession } from "../services/userSession";
 import {
   listeningPlayerState,
@@ -18,24 +19,104 @@ import {
 import type { EditorSection, HomeContent, Quote } from "../services/homepage";
 
 const { t, locale } = useI18n();
-const copy = computed(() => homeUi[siteLanguage(locale.value)]);
-const profileCopy = computed(() => profileUi[siteLanguage(locale.value)]);
+const currentLang = computed(() => siteLanguage(locale.value));
+const copy = computed(() => homeUi[currentLang.value]);
+const profileCopy = computed(() => profileUi[currentLang.value]);
 const isAdmin = computed(() => userSession.role === "ROLE_ADMIN" || localStorage.getItem("user_role") === "ROLE_ADMIN");
 const isSignedIn = computed(() => Boolean(localStorage.getItem("token") && userSession.username));
 const playerInitial = computed(() => (userSession.username || "?").charAt(0).toUpperCase());
 const editor = ref<InstanceType<typeof HomeContentEditor> | null>(null);
-const content = ref<HomeContent>({ translations: {}, listening: null });
+const interestEditor = ref<InstanceType<typeof HomeInterestTagsEditor> | null>(null);
+const content = ref<HomeContent>({ translations: {}, listening: null, interestTags: [] });
 const quote = ref<Quote | null>(null);
 const loadFailed = ref(false);
-const translated = computed(() => content.value.translations[siteLanguage(locale.value)] ?? {
+const translated = computed(() => content.value.translations[currentLang.value] ?? {
+  greeting: '', intro: '',
   desc1: t('home.desc1'), desc2: t('home.desc2'),
   contactPublic: t('home.contactPublic'), contactProf: t('home.contactProf'),
   welcomeTitle: '', welcomeSubtitle: '',
 });
-const welcomeTitle = computed(() => translated.value.welcomeTitle?.trim() || t('home.greeting'));
+const heroGreeting = computed(() => translated.value.greeting?.trim() || t('home.greeting'));
+const heroIntro = computed(() => translated.value.intro?.trim() || t('home.intro'));
+const welcomeTitle = computed(() => translated.value.welcomeTitle?.trim() || heroGreeting.value);
 const welcomeSubtitle = computed(() => translated.value.welcomeSubtitle?.trim() || '');
 const listeningUrl = computed(() => songLink(content.value.listening?.url));
+const localizedInterests = computed(() =>
+  (content.value.interestTags ?? [])
+    .map((tag, index) => ({
+      id: tag.id,
+      index: String(index + 1).padStart(2, '0'),
+      ...localizeInterestTag(tag, currentLang.value),
+    }))
+    .filter(item => Boolean(item.label))
+);
+const activeInterestId = ref<number | null>(null);
+const interestCardAlign = ref<'left' | 'right'>('left');
+const interestsRegionRef = ref<HTMLElement | null>(null);
+let interestCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let quoteRequest = 0;
+
+function clearInterestCloseTimer() {
+  if (interestCloseTimer !== null) {
+    clearTimeout(interestCloseTimer);
+    interestCloseTimer = null;
+  }
+}
+
+function openInterest(id: number, anchorEl?: HTMLElement | null) {
+  clearInterestCloseTimer();
+  if (anchorEl && typeof window !== 'undefined') {
+    const rect = anchorEl.getBoundingClientRect();
+    interestCardAlign.value = rect.left + 356 > window.innerWidth - 20 ? 'right' : 'left';
+  } else {
+    interestCardAlign.value = 'left';
+  }
+  activeInterestId.value = id;
+}
+
+function handleInterestPointerEnter(id: number, event: PointerEvent) {
+  if (event.pointerType === 'touch') return;
+  openInterest(id, event.currentTarget as HTMLElement | null);
+}
+
+function handleInterestPointerLeave(id: number, event: PointerEvent) {
+  if (event.pointerType === 'touch') return;
+  clearInterestCloseTimer();
+  interestCloseTimer = setTimeout(() => {
+    if (activeInterestId.value === id) activeInterestId.value = null;
+  }, 115);
+}
+
+function handleInterestClick(id: number, event: MouseEvent) {
+  if (activeInterestId.value === id) {
+    activeInterestId.value = null;
+    return;
+  }
+  openInterest(id, event.currentTarget as HTMLElement | null);
+}
+
+function handleInterestFocus(id: number, event: FocusEvent) {
+  openInterest(id, event.currentTarget as HTMLElement | null);
+}
+
+function handleInterestBlur(id: number, event: FocusEvent) {
+  const nextTarget = event.relatedTarget as Node | null;
+  if (nextTarget && interestsRegionRef.value?.contains(nextTarget)) return;
+  if (activeInterestId.value === id) activeInterestId.value = null;
+}
+
+function handleDocumentPointerDown(event: PointerEvent) {
+  if (activeInterestId.value === null) return;
+  if (interestsRegionRef.value && !interestsRegionRef.value.contains(event.target as Node)) {
+    activeInterestId.value = null;
+  }
+}
+
+function handleDocumentKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && activeInterestId.value !== null) {
+    activeInterestId.value = null;
+  }
+}
 
 /* Global Inline COS Audio Player bindings */
 const isPlaying = computed(() => listeningPlayerState.isPlaying);
@@ -94,6 +175,7 @@ async function loadQuote() {
 }
 
 function openEditor(section: EditorSection) { void editor.value?.open(section); }
+function openInterestEditor() { void interestEditor.value?.open(); }
 
 async function onContentUpdated(section: EditorSection) {
   if (section === 'quotes') await loadQuote();
@@ -104,6 +186,13 @@ watch(locale, () => { void loadQuote(); }, { immediate: true });
 onMounted(() => {
   void loadContent();
   void refreshUserSession();
+  document.addEventListener('pointerdown', handleDocumentPointerDown);
+  document.addEventListener('keydown', handleDocumentKeyDown);
+});
+onUnmounted(() => {
+  clearInterestCloseTimer();
+  document.removeEventListener('pointerdown', handleDocumentPointerDown);
+  document.removeEventListener('keydown', handleDocumentKeyDown);
 });
 </script>
 
@@ -130,32 +219,84 @@ onMounted(() => {
       <div class="home-watermark">SHIMIZU KAEDE</div>
     </div>
 
-    <!-- Floating Top-Left P3R Player HUD Badge (mirrors top-right calendar HUD, zero layout push) -->
-    <router-link
-      :to="isSignedIn ? '/profile' : '/login'"
-      class="home-player-hud"
-      :class="{ 'is-guest': !isSignedIn, 'is-admin': isSignedIn && isAdmin }"
-      :aria-label="isSignedIn ? `${userSession.username} · ${profileCopy.title}` : profileCopy.hudLogin"
-    >
-      <span class="player-hud-avatar" aria-hidden="true">
-        <img v-if="isSignedIn && userSession.avatarUrl" :src="userSession.avatarUrl" alt="" />
-        <span v-else-if="isSignedIn" class="player-hud-initial">{{ playerInitial }}</span>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="8.5" r="3.6" />
-          <path d="M5.5 20v-1.2a6.5 6.5 0 0 1 13 0V20" />
-        </svg>
-      </span>
-      <span class="player-hud-plate">
-        <span class="player-hud-meta">
-          <span class="player-hud-dot" aria-hidden="true"></span>
-          <span>{{ isSignedIn ? (isAdmin ? `${profileCopy.hudAdmin} // ONLINE` : `${profileCopy.hudMember} // ONLINE`) : `${profileCopy.hudGuest} // ACCESS` }}</span>
+    <!-- Top HUD Band: Left Player HUD + Center Interest Tags Strip (safely clear of Top-Right Calendar HUD) -->
+    <div class="home-top-hud-row">
+      <router-link
+        :to="isSignedIn ? '/profile' : '/login'"
+        class="home-player-hud"
+        :class="{ 'is-guest': !isSignedIn, 'is-admin': isSignedIn && isAdmin }"
+        :aria-label="isSignedIn ? `${userSession.username} · ${profileCopy.title}` : profileCopy.hudLogin"
+      >
+        <span class="player-hud-avatar" aria-hidden="true">
+          <img v-if="isSignedIn && userSession.avatarUrl" :src="userSession.avatarUrl" alt="" />
+          <span v-else-if="isSignedIn" class="player-hud-initial">{{ playerInitial }}</span>
+          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8.5" r="3.6" />
+            <path d="M5.5 20v-1.2a6.5 6.5 0 0 1 13 0V20" />
+          </svg>
         </span>
-        <span class="player-hud-main">
-          <strong class="player-hud-name">{{ isSignedIn ? userSession.username : profileCopy.hudLogin }}</strong>
-          <span class="player-hud-cue" aria-hidden="true">{{ isSignedIn ? `${profileCopy.hudStatus} ›` : '↗' }}</span>
+        <span class="player-hud-plate">
+          <span class="player-hud-meta">
+            <span class="player-hud-dot" aria-hidden="true"></span>
+            <span>{{ isSignedIn ? (isAdmin ? `${profileCopy.hudAdmin} // ONLINE` : `${profileCopy.hudMember} // ONLINE`) : `${profileCopy.hudGuest} // ACCESS` }}</span>
+          </span>
+          <span class="player-hud-main">
+            <strong class="player-hud-name">{{ isSignedIn ? userSession.username : profileCopy.hudLogin }}</strong>
+            <span class="player-hud-cue" aria-hidden="true">{{ isSignedIn ? `${profileCopy.hudStatus} ›` : '↗' }}</span>
+          </span>
         </span>
-      </span>
-    </router-link>
+      </router-link>
+
+      <div
+        v-if="localizedInterests.length"
+        ref="interestsRegionRef"
+        class="home-interests"
+        role="region"
+        :aria-label="copy.interestsRegion"
+      >
+        <div
+          v-for="item in localizedInterests"
+          :key="item.id"
+          class="interest-tag-item"
+          @pointerenter="handleInterestPointerEnter(item.id, $event)"
+          @pointerleave="handleInterestPointerLeave(item.id, $event)"
+        >
+          <button
+            type="button"
+            class="interest-tag-pill"
+            :class="{ 'is-active': activeInterestId === item.id }"
+            :aria-expanded="activeInterestId === item.id"
+            :aria-controls="`interest-card-${item.id}`"
+            @click="handleInterestClick(item.id, $event)"
+            @focus="handleInterestFocus(item.id, $event)"
+            @blur="handleInterestBlur(item.id, $event)"
+          >
+            <span>{{ item.label }}</span>
+          </button>
+
+          <Transition name="p3-interest-pop">
+            <div
+              v-if="activeInterestId === item.id"
+              :id="`interest-card-${item.id}`"
+              class="interest-detail-card"
+              :class="{ 'interest-detail-card--right': interestCardAlign === 'right' }"
+              role="region"
+              :aria-label="item.label"
+              @pointerenter="clearInterestCloseTimer"
+            >
+              <div class="interest-detail-head">
+                <span class="interest-detail-code">INTEREST // {{ item.index }}</span>
+                <strong class="interest-detail-title">{{ item.label }}</strong>
+              </div>
+              <div class="interest-detail-rule" aria-hidden="true"></div>
+              <p class="interest-detail-copy" :class="{ 'is-empty': !item.description }">
+                {{ item.description || copy.interestNoDesc }}
+              </p>
+            </div>
+          </Transition>
+        </div>
+      </div>
+    </div>
 
     <div class="home-page">
       <section class="home-hero" aria-labelledby="home-title">
@@ -164,8 +305,8 @@ onMounted(() => {
             <span class="home-eyebrow-tag">SHIMIZU KAEDE</span>
             <span class="home-eyebrow-rule" aria-hidden="true"></span>
           </p>
-          <h1 id="home-title">{{ t('home.greeting') }}</h1>
-          <p class="home-intro">{{ t('home.intro') }}</p>
+          <h1 id="home-title">{{ heroGreeting }}</h1>
+          <p class="home-intro">{{ heroIntro }}</p>
 
           <div class="home-description">
             <p v-if="translated.desc1">{{ translated.desc1 }}</p>
@@ -201,8 +342,14 @@ onMounted(() => {
             <router-link to="/career" class="home-cta home-cta--outline">
               <span>{{ t('nav.career') }}</span><span class="home-cta-arrow" aria-hidden="true">↗</span>
             </router-link>
-            <router-link to="/projects" class="home-cta home-cta--solid">
+            <router-link to="/articles" class="home-cta home-cta--outline">
+              <span>{{ t('nav.articles') }}</span><span class="home-cta-arrow" aria-hidden="true">↗</span>
+            </router-link>
+            <router-link to="/projects" class="home-cta home-cta--outline">
               <span>{{ t('nav.projects') }}</span><span class="home-cta-arrow" aria-hidden="true">↗</span>
+            </router-link>
+            <router-link to="/guestbook" class="home-cta home-cta--outline">
+              <span>{{ t('nav.guestbook') }}</span><span class="home-cta-arrow" aria-hidden="true">↗</span>
             </router-link>
           </div>
         </div>
@@ -332,6 +479,19 @@ onMounted(() => {
       <button
         type="button"
         class="home-admin-circle"
+        :aria-label="copy.manageInterests"
+        :title="copy.manageInterests"
+        :data-tip="copy.manageInterests"
+        @click="openInterestEditor"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
+          <circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="home-admin-circle"
         :aria-label="copy.manageQuotes"
         :title="copy.manageQuotes"
         :data-tip="copy.manageQuotes"
@@ -345,6 +505,7 @@ onMounted(() => {
     </div>
 
     <HomeContentEditor v-if="isAdmin" ref="editor" @updated="onContentUpdated" />
+    <HomeInterestTagsEditor v-if="isAdmin" ref="interestEditor" @updated="loadContent" />
   </div>
 </template>
 
@@ -499,15 +660,27 @@ onMounted(() => {
 }
 
 /* =====================================================================
-   FLOATING TOP-LEFT P3R PLAYER HUD BADGE (ZERO LAYOUT PUSH)
+   FLOATING TOP HUD BAND: PLAYER HUD (LEFT) + INTEREST TAGS (CENTER)
    ===================================================================== */
-.home-player-hud {
+.home-top-hud-row {
   position: absolute;
   top: 28px;
   left: clamp(18px, 2.2vw, 34px);
+  right: calc(432px + clamp(16px, 2.4vw, 36px));
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.2vw, 32px);
+  pointer-events: none;
+}
+
+.home-player-hud {
+  position: relative;
   z-index: 30;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  pointer-events: auto;
   text-decoration: none;
   color: var(--p3-paper);
   filter: drop-shadow(0 12px 28px rgb(2 8 24 / 56%));
@@ -659,6 +832,168 @@ onMounted(() => {
   50% { opacity: 0.45; transform: scale(0.84); }
 }
 
+/* =====================================================================
+   TOP-CENTER P3R INTEREST TAGS + HOVER INVERSION + DROPDOWN DETAIL CARD
+   ===================================================================== */
+.home-interests {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  pointer-events: auto;
+}
+
+.interest-tag-item {
+  position: relative;
+  display: inline-flex;
+}
+
+.interest-tag-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 18px;
+  border: 0;
+  background: var(--p3-paper);
+  color: #0b2c78;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: nowrap;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  box-shadow: inset 0 -3px 0 var(--p3-cyan);
+  filter: drop-shadow(0 6px 16px rgb(2 8 24 / 44%));
+  transition:
+    background-color .16s ease,
+    color .16s ease,
+    box-shadow .16s ease,
+    filter .16s ease,
+    transform .16s cubic-bezier(.16, 1.25, .3, 1);
+}
+
+.interest-tag-pill:hover,
+.interest-tag-pill.is-active {
+  background: linear-gradient(135deg, #103a96 0%, #071c4f 100%);
+  color: var(--p3-paper);
+  box-shadow:
+    inset 0 0 0 1.5px var(--p3-cyan),
+    inset 0 -3px 0 var(--p3-cyan);
+  filter: drop-shadow(0 8px 22px rgb(61 229 255 / 26%));
+  transform: translateY(-2px);
+}
+
+.interest-detail-card {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 60;
+  width: min(340px, calc(100vw - 40px));
+  padding: 15px 19px 17px;
+  background: linear-gradient(158deg, rgb(6 18 46 / 95%) 0%, rgb(5 15 38 / 92%) 100%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgb(92 201 255 / 34%);
+  border-inline-start: 4px solid var(--p3-cyan);
+  border-bottom: 3px solid var(--p3-cyan);
+  color: #eef6ff;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  box-shadow:
+    0 20px 44px rgb(2 8 24 / 72%),
+    0 0 22px rgb(61 229 255 / 14%);
+  transform-origin: top left;
+}
+
+.interest-detail-card--right {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
+}
+
+/* Invisible hover bridge between tag pill and expanded detail card */
+.interest-detail-card::before {
+  content: "";
+  position: absolute;
+  top: -14px;
+  left: -4px;
+  right: 0;
+  height: 14px;
+}
+
+.interest-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.interest-detail-code {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.16em;
+  color: var(--p3-cyan);
+  line-height: 1.1;
+}
+
+.interest-detail-title {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--p3-paper);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.interest-detail-rule {
+  height: 1px;
+  margin: 10px 0 11px;
+  background: linear-gradient(90deg, var(--p3-cyan), rgb(92 201 255 / 14%));
+}
+
+.interest-detail-copy {
+  margin: 0;
+  font-size: 0.87rem;
+  line-height: 1.82;
+  color: #e6f3ff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.interest-detail-copy.is-empty {
+  color: #9ec0e8;
+  font-style: italic;
+}
+
+.p3-interest-pop-enter-active,
+.p3-interest-pop-leave-active {
+  transition: opacity .16s ease, transform .18s cubic-bezier(.16, 1.2, .3, 1);
+}
+
+.p3-interest-pop-enter-from,
+.p3-interest-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scaleY(0.96);
+}
+
+@media (max-width: 1240px) {
+  .home-top-hud-row {
+    position: static;
+    width: min(1340px, calc(100% - clamp(40px, 5.2vw, 92px)));
+    margin: 0 auto;
+    padding-top: 108px;
+    display: block;
+    pointer-events: auto;
+  }
+  .home-player-hud {
+    position: absolute;
+    top: 24px;
+    left: clamp(18px, 2.2vw, 34px);
+  }
+}
+
 @media (max-width: 980px) {
   .home-player-hud {
     top: 12px;
@@ -693,12 +1028,6 @@ onMounted(() => {
   width: min(1340px, calc(100% - clamp(40px, 5.2vw, 92px)));
   margin: 0 auto;
   padding: calc(96px + clamp(8px, 1.4svh, 20px)) 0 clamp(14px, 2.2svh, 28px);
-}
-
-@media (max-width: 900px) {
-  .home-page {
-    padding: 72px 0 28px;
-  }
 }
 
 /* Bottom-right compact circular admin quick-actions */
@@ -916,16 +1245,16 @@ h1 {
 .home-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 16px;
+  gap: 10px 12px;
 }
 
 .home-cta {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
   min-height: 44px;
-  padding: 8px 22px;
+  padding: 8px 18px;
   font-size: .9rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1397,10 +1726,31 @@ h1 {
 /* =====================================================================
    RESPONSIVE & REDUCED MOTION
    ===================================================================== */
+@media (max-width: 1240px) {
+  .home-page {
+    min-height: calc(100svh - var(--site-topbar-height) - 148px);
+    padding-top: 22px;
+  }
+}
+
 @media (max-width: 900px) {
+  .home-top-hud-row {
+    width: calc(100% - 48px);
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .home-player-hud {
+    position: relative;
+    top: auto;
+    left: auto;
+  }
   .home-page {
     width: calc(100% - 48px);
-    padding-top: 34px;
+    min-height: auto;
+    padding-top: 20px;
   }
   .home-hero {
     gap: 34px;
@@ -1408,11 +1758,20 @@ h1 {
 }
 
 @media (max-width: 640px) {
+  .home-top-hud-row {
+    width: calc(100% - 32px);
+    padding-top: 14px;
+  }
+  .interest-tag-pill {
+    min-height: 32px;
+    padding: 5px 14px;
+    font-size: 0.8rem;
+  }
   .home-page {
     justify-content: flex-start;
     min-height: auto;
     width: calc(100% - 32px);
-    padding: 28px 0 36px;
+    padding: 18px 0 36px;
   }
   .home-hero {
     grid-template-columns: minmax(0, 1fr);
